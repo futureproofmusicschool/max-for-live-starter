@@ -1,0 +1,669 @@
+{
+  "patcher": {
+    "fileversion": 1,
+    "appversion": {
+      "major": 9,
+      "minor": 1,
+      "revision": 5,
+      "architecture": "x64",
+      "modernui": 1
+    },
+    "classnamespace": "box",
+    "rect": [80.0, 80.0, 900.0, 640.0],
+    "openrect": [0.0, 0.0, 0.0, 169.0],
+    "bglocked": 0,
+    "openinpresentation": 1,
+    "default_fontsize": 10.0,
+    "default_fontface": 0,
+    "default_fontname": "Arial Bold",
+    "gridonopen": 1,
+    "gridsize": [8.0, 8.0],
+    "gridsnaponopen": 1,
+    "objectsnaponopen": 1,
+    "statusbarvisible": 2,
+    "toolbarvisible": 1,
+    "boxanimatetime": 500,
+    "enablehscroll": 1,
+    "enablevscroll": 1,
+    "devicewidth": 172.0,
+    "description": "Tremolo and auto pan in time with Live. Rate sets the speed as a note length, Depth sets how far the volume dips, Stereo moves from tremolo (0%, both sides together) to auto pan (100%, left and right take turns). It follows the song position, so it holds still while Live is stopped.",
+    "digest": "",
+    "tags": "",
+    "style": "",
+    "subpatcher_template": "",
+    "boxes": [
+      {
+        "box": {
+          "id": "rate",
+          "maxclass": "live.dial",
+          "varname": "Rate",
+          "annotation": "Speed of the movement, as a note length. 1/4 is one dip per beat.",
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": ["", "float"],
+          "parameter_enable": 1,
+          "patching_rect": [20.0, 20.0, 44.0, 48.0],
+          "presentation": 1,
+          "presentation_rect": [10.0, 60.0, 44.0, 48.0],
+          "saved_attribute_attributes": {
+            "valueof": {
+              "parameter_longname": "Rate",
+              "parameter_shortname": "Rate",
+              "parameter_type": 2,
+              "parameter_enum": ["1/1", "1/2", "1/4", "1/8", "1/16"],
+              "parameter_mmax": 4,
+              "parameter_initial": [3],
+              "parameter_initial_enable": 1
+            }
+          }
+        }
+      },
+      {
+        "box": {
+          "id": "depth",
+          "maxclass": "live.dial",
+          "varname": "Depth",
+          "annotation": "How far the volume dips. 0% does nothing, 100% dips to silence.",
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": ["", "float"],
+          "parameter_enable": 1,
+          "patching_rect": [80.0, 20.0, 44.0, 48.0],
+          "presentation": 1,
+          "presentation_rect": [64.0, 60.0, 44.0, 48.0],
+          "saved_attribute_attributes": {
+            "valueof": {
+              "parameter_longname": "Depth",
+              "parameter_shortname": "Depth",
+              "parameter_type": 0,
+              "parameter_mmin": 0.0,
+              "parameter_mmax": 100.0,
+              "parameter_unitstyle": 5,
+              "parameter_initial": [50.0],
+              "parameter_initial_enable": 1
+            }
+          }
+        }
+      },
+      {
+        "box": {
+          "id": "stereo",
+          "maxclass": "live.dial",
+          "varname": "Stereo",
+          "annotation": "0% is tremolo (both sides together). 100% is auto pan (left and right take turns).",
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": ["", "float"],
+          "parameter_enable": 1,
+          "patching_rect": [140.0, 20.0, 44.0, 48.0],
+          "presentation": 1,
+          "presentation_rect": [118.0, 60.0, 44.0, 48.0],
+          "saved_attribute_attributes": {
+            "valueof": {
+              "parameter_longname": "Stereo",
+              "parameter_shortname": "Stereo",
+              "parameter_type": 0,
+              "parameter_mmin": 0.0,
+              "parameter_mmax": 100.0,
+              "parameter_unitstyle": 5,
+              "parameter_initial": [100.0],
+              "parameter_initial_enable": 1
+            }
+          }
+        }
+      },
+      {
+        "box": {
+          "id": "audio-in",
+          "maxclass": "newobj",
+          "text": "plugin~",
+          "numinlets": 2,
+          "numoutlets": 2,
+          "outlettype": ["signal", "signal"],
+          "patching_rect": [20.0, 100.0, 63.0, 22.0]
+        }
+      },
+      {
+        "box": {
+          "id": "rate-pick",
+          "maxclass": "newobj",
+          "text": "sel 0 1 2 3 4",
+          "numinlets": 6,
+          "numoutlets": 6,
+          "outlettype": ["", "", "", "", "", ""],
+          "patching_rect": [300.0, 100.0, 120.0, 22.0]
+        }
+      },
+      {
+        "box": {
+          "id": "rate-1n",
+          "maxclass": "message",
+          "text": "1n",
+          "numinlets": 2,
+          "numoutlets": 1,
+          "outlettype": [""],
+          "patching_rect": [300.0, 140.0, 40.0, 22.0]
+        }
+      },
+      {
+        "box": {
+          "id": "rate-2n",
+          "maxclass": "message",
+          "text": "2n",
+          "numinlets": 2,
+          "numoutlets": 1,
+          "outlettype": [""],
+          "patching_rect": [345.0, 140.0, 40.0, 22.0]
+        }
+      },
+      {
+        "box": {
+          "id": "rate-4n",
+          "maxclass": "message",
+          "text": "4n",
+          "numinlets": 2,
+          "numoutlets": 1,
+          "outlettype": [""],
+          "patching_rect": [390.0, 140.0, 40.0, 22.0]
+        }
+      },
+      {
+        "box": {
+          "id": "rate-8n",
+          "maxclass": "message",
+          "text": "8n",
+          "numinlets": 2,
+          "numoutlets": 1,
+          "outlettype": [""],
+          "patching_rect": [435.0, 140.0, 40.0, 22.0]
+        }
+      },
+      {
+        "box": {
+          "id": "rate-16n",
+          "maxclass": "message",
+          "text": "16n",
+          "numinlets": 2,
+          "numoutlets": 1,
+          "outlettype": [""],
+          "patching_rect": [480.0, 140.0, 40.0, 22.0]
+        }
+      },
+      {
+        "box": {
+          "id": "lfo",
+          "maxclass": "newobj",
+          "text": "phasor~ 8n @lock 1",
+          "numinlets": 2,
+          "numoutlets": 1,
+          "outlettype": ["signal"],
+          "patching_rect": [300.0, 180.0, 130.0, 22.0]
+        }
+      },
+      {
+        "box": {
+          "id": "depth-scale",
+          "maxclass": "newobj",
+          "text": "/ 200.",
+          "numinlets": 2,
+          "numoutlets": 1,
+          "outlettype": [""],
+          "patching_rect": [500.0, 100.0, 56.0, 22.0]
+        }
+      },
+      {
+        "box": {
+          "id": "depth-pair",
+          "maxclass": "newobj",
+          "text": "pack 0. 30",
+          "numinlets": 2,
+          "numoutlets": 1,
+          "outlettype": [""],
+          "patching_rect": [500.0, 130.0, 84.0, 22.0]
+        }
+      },
+      {
+        "box": {
+          "id": "depth-smooth",
+          "maxclass": "newobj",
+          "text": "line~",
+          "numinlets": 2,
+          "numoutlets": 2,
+          "outlettype": ["signal", "bang"],
+          "patching_rect": [500.0, 160.0, 49.0, 22.0]
+        }
+      },
+      {
+        "box": {
+          "id": "base",
+          "maxclass": "newobj",
+          "text": "!-~ 1.",
+          "numinlets": 2,
+          "numoutlets": 1,
+          "outlettype": ["signal"],
+          "patching_rect": [560.0, 200.0, 56.0, 22.0]
+        }
+      },
+      {
+        "box": {
+          "id": "stereo-scale",
+          "maxclass": "newobj",
+          "text": "/ 200.",
+          "numinlets": 2,
+          "numoutlets": 1,
+          "outlettype": [""],
+          "patching_rect": [700.0, 100.0, 56.0, 22.0]
+        }
+      },
+      {
+        "box": {
+          "id": "stereo-pair",
+          "maxclass": "newobj",
+          "text": "pack 0. 30",
+          "numinlets": 2,
+          "numoutlets": 1,
+          "outlettype": [""],
+          "patching_rect": [700.0, 130.0, 84.0, 22.0]
+        }
+      },
+      {
+        "box": {
+          "id": "stereo-smooth",
+          "maxclass": "newobj",
+          "text": "line~",
+          "numinlets": 2,
+          "numoutlets": 2,
+          "outlettype": ["signal", "bang"],
+          "patching_rect": [700.0, 160.0, 49.0, 22.0]
+        }
+      },
+      {
+        "box": {
+          "id": "right-phase",
+          "maxclass": "newobj",
+          "text": "+~",
+          "numinlets": 2,
+          "numoutlets": 1,
+          "outlettype": ["signal"],
+          "patching_rect": [420.0, 240.0, 40.0, 22.0]
+        }
+      },
+      {
+        "box": {
+          "id": "left-wave",
+          "maxclass": "newobj",
+          "text": "cos~",
+          "numinlets": 1,
+          "numoutlets": 1,
+          "outlettype": ["signal"],
+          "patching_rect": [300.0, 280.0, 42.0, 22.0]
+        }
+      },
+      {
+        "box": {
+          "id": "right-wave",
+          "maxclass": "newobj",
+          "text": "cos~",
+          "numinlets": 1,
+          "numoutlets": 1,
+          "outlettype": ["signal"],
+          "patching_rect": [420.0, 280.0, 42.0, 22.0]
+        }
+      },
+      {
+        "box": {
+          "id": "left-swing",
+          "maxclass": "newobj",
+          "text": "*~",
+          "numinlets": 2,
+          "numoutlets": 1,
+          "outlettype": ["signal"],
+          "patching_rect": [300.0, 320.0, 40.0, 22.0]
+        }
+      },
+      {
+        "box": {
+          "id": "right-swing",
+          "maxclass": "newobj",
+          "text": "*~",
+          "numinlets": 2,
+          "numoutlets": 1,
+          "outlettype": ["signal"],
+          "patching_rect": [420.0, 320.0, 40.0, 22.0]
+        }
+      },
+      {
+        "box": {
+          "id": "left-gain",
+          "maxclass": "newobj",
+          "text": "+~",
+          "numinlets": 2,
+          "numoutlets": 1,
+          "outlettype": ["signal"],
+          "patching_rect": [300.0, 360.0, 40.0, 22.0]
+        }
+      },
+      {
+        "box": {
+          "id": "right-gain",
+          "maxclass": "newobj",
+          "text": "+~",
+          "numinlets": 2,
+          "numoutlets": 1,
+          "outlettype": ["signal"],
+          "patching_rect": [420.0, 360.0, 40.0, 22.0]
+        }
+      },
+      {
+        "box": {
+          "id": "left-soft",
+          "maxclass": "newobj",
+          "text": "slide~ 200 200",
+          "numinlets": 3,
+          "numoutlets": 1,
+          "outlettype": ["signal"],
+          "patching_rect": [300.0, 400.0, 100.0, 22.0]
+        }
+      },
+      {
+        "box": {
+          "id": "right-soft",
+          "maxclass": "newobj",
+          "text": "slide~ 200 200",
+          "numinlets": 3,
+          "numoutlets": 1,
+          "outlettype": ["signal"],
+          "patching_rect": [420.0, 400.0, 100.0, 22.0]
+        }
+      },
+      {
+        "box": {
+          "id": "left-out",
+          "maxclass": "newobj",
+          "text": "*~",
+          "numinlets": 2,
+          "numoutlets": 1,
+          "outlettype": ["signal"],
+          "patching_rect": [20.0, 460.0, 40.0, 22.0]
+        }
+      },
+      {
+        "box": {
+          "id": "right-out",
+          "maxclass": "newobj",
+          "text": "*~",
+          "numinlets": 2,
+          "numoutlets": 1,
+          "outlettype": ["signal"],
+          "patching_rect": [120.0, 460.0, 40.0, 22.0]
+        }
+      },
+      {
+        "box": {
+          "id": "audio-out",
+          "maxclass": "newobj",
+          "text": "plugout~",
+          "numinlets": 2,
+          "numoutlets": 2,
+          "outlettype": ["signal", "signal"],
+          "patching_rect": [20.0, 520.0, 70.0, 22.0]
+        }
+      }
+    ],
+    "lines": [
+      {
+        "patchline": {
+          "source": ["rate", 0],
+          "destination": ["rate-pick", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["rate-pick", 0],
+          "destination": ["rate-1n", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["rate-1n", 0],
+          "destination": ["lfo", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["rate-pick", 1],
+          "destination": ["rate-2n", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["rate-2n", 0],
+          "destination": ["lfo", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["rate-pick", 2],
+          "destination": ["rate-4n", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["rate-4n", 0],
+          "destination": ["lfo", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["rate-pick", 3],
+          "destination": ["rate-8n", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["rate-8n", 0],
+          "destination": ["lfo", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["rate-pick", 4],
+          "destination": ["rate-16n", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["rate-16n", 0],
+          "destination": ["lfo", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["depth", 0],
+          "destination": ["depth-scale", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["depth-scale", 0],
+          "destination": ["depth-pair", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["depth-pair", 0],
+          "destination": ["depth-smooth", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["depth-smooth", 0],
+          "destination": ["base", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["stereo", 0],
+          "destination": ["stereo-scale", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["stereo-scale", 0],
+          "destination": ["stereo-pair", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["stereo-pair", 0],
+          "destination": ["stereo-smooth", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["lfo", 0],
+          "destination": ["left-wave", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["lfo", 0],
+          "destination": ["right-phase", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["stereo-smooth", 0],
+          "destination": ["right-phase", 1]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["right-phase", 0],
+          "destination": ["right-wave", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["left-wave", 0],
+          "destination": ["left-swing", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["right-wave", 0],
+          "destination": ["right-swing", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["depth-smooth", 0],
+          "destination": ["left-swing", 1]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["depth-smooth", 0],
+          "destination": ["right-swing", 1]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["left-swing", 0],
+          "destination": ["left-gain", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["right-swing", 0],
+          "destination": ["right-gain", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["base", 0],
+          "destination": ["left-gain", 1]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["base", 0],
+          "destination": ["right-gain", 1]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["left-gain", 0],
+          "destination": ["left-soft", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["right-gain", 0],
+          "destination": ["right-soft", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["audio-in", 0],
+          "destination": ["left-out", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["audio-in", 1],
+          "destination": ["right-out", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["left-soft", 0],
+          "destination": ["left-out", 1]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["right-soft", 0],
+          "destination": ["right-out", 1]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["left-out", 0],
+          "destination": ["audio-out", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["right-out", 0],
+          "destination": ["audio-out", 1]
+        }
+      }
+    ],
+    "dependency_cache": [],
+    "latency": 0,
+    "project": {
+      "version": 1,
+      "creationdate": 3900000000,
+      "modificationdate": 3900000000,
+      "viewrect": [0.0, 0.0, 300.0, 500.0],
+      "autoorganize": 1,
+      "hideprojectwindow": 1,
+      "showdependencies": 1,
+      "autolocalize": 0,
+      "contents": {
+        "patchers": {}
+      },
+      "layout": {},
+      "searchpath": {},
+      "detailsvisible": 0,
+      "amxdtype": 1633771873,
+      "readonly": 0,
+      "devpathtype": 0,
+      "devpath": ".",
+      "sortmode": 0,
+      "viewmode": 0
+    },
+    "autosave": 0
+  }
+}

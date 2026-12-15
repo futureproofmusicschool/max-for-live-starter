@@ -1,0 +1,129 @@
+{
+  "about": "Broken examples. Each one must be rejected with the code in 'expect'. Run: python3 tools/build.py test (Mac) or tools\\build.ps1 test (Windows).",
+  "cases": [
+    {
+      "file": "broken/cord-to-missing-outlet.json",
+      "expect": "E_CORD_PORT"
+    },
+    {
+      "file": "broken/cord-to-missing-inlet.json",
+      "expect": "E_CORD_PORT"
+    },
+    {
+      "file": "broken/cord-to-missing-box.json",
+      "expect": "E_CORD_BOX"
+    },
+    {
+      "file": "broken/duplicate-id.json",
+      "expect": "E_ID_DUP"
+    },
+    {
+      "file": "broken/missing-parameter-name.json",
+      "expect": "E_PARAM"
+    },
+    {
+      "file": "broken/missing-parameter.json",
+      "expect": "E_PARAM"
+    },
+    {
+      "file": "broken/default-outside-range.json",
+      "expect": "E_PARAM"
+    },
+    {
+      "file": "broken/label-too-long.json",
+      "expect": "E_PARAM"
+    },
+    {
+      "file": "broken/duplicate-parameter-name.json",
+      "expect": "E_PARAM"
+    },
+    {
+      "file": "broken/wrong-outlet-count.json",
+      "expect": "E_COUNTS"
+    },
+    {
+      "file": "broken/wrong-inlet-count.json",
+      "expect": "E_COUNTS"
+    },
+    {
+      "file": "broken/unknown-object.json",
+      "expect": "E_UNKNOWN_OBJECT"
+    },
+    {
+      "file": "broken/outside-device.json",
+      "expect": "E_LAYOUT"
+    },
+    {
+      "file": "broken/below-device.json",
+      "expect": "E_LAYOUT"
+    },
+    {
+      "file": "broken/overlap.json",
+      "expect": "E_LAYOUT"
+    },
+    {
+      "file": "broken/not-in-presentation.json",
+      "expect": "E_DEVICE"
+    },
+    {
+      "file": "broken/no-width.json",
+      "expect": "E_DEVICE"
+    },
+    {
+      "file": "broken/fan-out.json",
+      "expect": "E_FANOUT"
+    },
+    {
+      "file": "broken/midi-effect-with-audio.json",
+      "expect": "E_IO"
+    },
+    {
+      "file": "broken/midi-effect-no-midiout.json",
+      "expect": "E_IO"
+    },
+    {
+      "file": "broken/instrument-one-side-silent.json",
+      "expect": "E_IO"
+    },
+    {
+      "file": "broken/instrument-no-limiter.json",
+      "expect": "E_SAFETY"
+    },
+    {
+      "file": "broken/instrument-limiter-too-loud.json",
+      "expect": "E_SAFETY"
+    },
+    {
+      "file": "broken/unknown-device-type.json",
+      "expect": "E_TYPE"
+    },
+    {
+      "file": "broken/sub-patcher.json",
+      "expect": "E_SUBPATCHER"
+    },
+    {
+      "file": "broken/not-ascii.json",
+      "expect": "E_ASCII"
+    },
+    {
+      "file": "broken/bad-json.json",
+      "expect": "E_JSON"
+    },
+    {
+      "file": "broken/wrong-size.amxd",
+      "expect": "E_SIZE"
+    },
+    {
+      "file": "broken/cut-short.amxd",
+      "expect": "E_SIZE"
+    },
+    {
+      "file": "broken/not-an-amxd.amxd",
+      "expect": "E_HEADER"
+    },
+    {
+      "file": "broken/header-type-mismatch.amxd",
+      "expect": "E_TYPE"
+    }
+  ]
+}
