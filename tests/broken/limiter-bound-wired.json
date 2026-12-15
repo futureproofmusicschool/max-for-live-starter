@@ -1,0 +1,177 @@
+{
+ "patcher": {
+  "fileversion": 1,
+  "classnamespace": "box",
+  "openinpresentation": 1,
+  "devicewidth": 64.0,
+  "boxes": [
+   {
+    "box": {
+     "id": "level",
+     "maxclass": "live.dial",
+     "varname": "Level",
+     "numinlets": 1,
+     "numoutlets": 2,
+     "outlettype": [
+      "",
+      "float"
+     ],
+     "parameter_enable": 1,
+     "patching_rect": [
+      20.0,
+      20.0,
+      44.0,
+      48.0
+     ],
+     "presentation": 1,
+     "presentation_rect": [
+      10.0,
+      60.0,
+      44.0,
+      48.0
+     ],
+     "saved_attribute_attributes": {
+      "valueof": {
+       "parameter_longname": "Level",
+       "parameter_shortname": "Level",
+       "parameter_type": 1,
+       "parameter_mmin": 0,
+       "parameter_mmax": 127,
+       "parameter_unitstyle": 0,
+       "parameter_initial": [
+        60
+       ],
+       "parameter_initial_enable": 1
+      }
+     }
+    }
+   },
+   {
+    "box": {
+     "id": "in",
+     "maxclass": "newobj",
+     "text": "midiin",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "outlettype": [
+      "int"
+     ],
+     "patching_rect": [
+      20.0,
+      100.0,
+      100.0,
+      22.0
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "osc",
+     "maxclass": "newobj",
+     "text": "saw~ 110",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "outlettype": [
+      "signal"
+     ],
+     "patching_rect": [
+      20.0,
+      140.0,
+      100.0,
+      22.0
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "limit",
+     "maxclass": "newobj",
+     "text": "clip~ -0.5 0.5",
+     "numinlets": 3,
+     "numoutlets": 1,
+     "outlettype": [
+      "signal"
+     ],
+     "patching_rect": [
+      20.0,
+      180.0,
+      100.0,
+      22.0
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "out",
+     "maxclass": "newobj",
+     "text": "plugout~",
+     "numinlets": 2,
+     "numoutlets": 2,
+     "outlettype": [
+      "signal",
+      "signal"
+     ],
+     "patching_rect": [
+      20.0,
+      220.0,
+      100.0,
+      22.0
+     ]
+    }
+   }
+  ],
+  "lines": [
+   {
+    "patchline": {
+     "source": [
+      "osc",
+      0
+     ],
+     "destination": [
+      "limit",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "limit",
+      0
+     ],
+     "destination": [
+      "out",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "limit",
+      0
+     ],
+     "destination": [
+      "out",
+      1
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "level",
+      0
+     ],
+     "destination": [
+      "limit",
+      2
+     ]
+    }
+   }
+  ],
+  "project": {
+   "amxdtype": 1768515945
+  }
+ }
+}

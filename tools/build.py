@@ -16,17 +16,85 @@ Use (from the project folder):
   python3 tools/build.py test                  run the self tests
 
 Needs only Python 3 (Apple's Command Line Tools are enough). No packages.
+The rules here and in build.ps1 must stay the same; tests/ holds the shared
+cases both tools must pass.
 """
 
 import json
+import math
 import os
 import re
 import struct
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TABLE = json.load(open(os.path.join(ROOT, "tools", "objects.json"), encoding="utf-8"))
 DEVICES = os.path.join(ROOT, "devices")
+MAX_DEPTH = 64          # deepest nesting of {} and [] allowed
+MAX_INT_DIGITS = 15     # longest whole number allowed in the JSON
+MAX_PORTS = 64          # most inlets or outlets an object may have
+NUMBER_WORD = re.compile(r"^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$")
+
+
+class JsonError(ValueError):
+    pass
+
+
+# ---------------------------------------------------------------- strict JSON
+
+def _pairs(pairs):
+    d = {}
+    for k, v in pairs:
+        if k in d:
+            raise JsonError("the name \"%s\" appears twice in one {...}" % k)
+        d[k] = v
+    return d
+
+
+def _constant(name):
+    raise JsonError("%s is not allowed in JSON" % name)
+
+
+def _float(text):
+    v = float(text)
+    if math.isinf(v) or math.isnan(v):
+        raise JsonError("the number %s is too large" % text)
+    return v
+
+
+def _int(text):
+    if len(text.lstrip("-")) > MAX_INT_DIGITS:
+        raise JsonError("the number %s is too large" % text)
+    return int(text)
+
+
+def _depth_ok(value, depth):
+    if isinstance(value, (dict, list)):
+        if depth > MAX_DEPTH:
+            return False
+        items = value.values() if isinstance(value, dict) else value
+        return all(_depth_ok(v, depth + 1) for v in items)
+    return True
+
+
+def strict_loads(text):
+    """Parse JSON the same way build.ps1 does: standard JSON only, no repeated
+    names, no NaN or Infinity, no huge numbers, nesting at most MAX_DEPTH."""
+    try:
+        value = json.loads(text, object_pairs_hook=_pairs, parse_constant=_constant,
+                           parse_float=_float, parse_int=_int)
+    except RecursionError:
+        raise JsonError("the file is nested too deeply")
+    if not _depth_ok(value, 1):
+        raise JsonError("the file is nested too deeply")
+    return value
+
+
+def load_table():
+    with open(os.path.join(ROOT, "tools", "objects.json"), "rb") as fh:
+        return strict_loads(fh.read().decode("ascii"))
+
+
+TABLE = load_table()
 
 
 class Problems(object):
@@ -38,6 +106,46 @@ class Problems(object):
 
     def codes(self):
         return [c for c, _ in self.items]
+
+
+# ---------------------------------------------------------------- types
+
+def is_int(v):
+    return type(v) is int
+
+
+def is_num(v):
+    return type(v) in (int, float)
+
+
+def is_str(v):
+    return type(v) is str
+
+
+def is_one(v):
+    return is_int(v) and v == 1
+
+
+def to_number(word):
+    """A plain number like 3, -0.5, 1e3, or None. Same rule as build.ps1."""
+    if not NUMBER_WORD.match(word):
+        return None
+    v = float(word)
+    if math.isinf(v) or math.isnan(v):
+        return None
+    return v
+
+
+def to_count(word):
+    """Whole-number argument such as the 3 in 'gate 3', or None if the word is
+    not a number. Numbers too large to use come back as -1, so the count check
+    rejects them."""
+    if not NUMBER_WORD.match(word):
+        return None
+    v = to_number(word)
+    if v is None or abs(v) > 1000000:
+        return -1
+    return int(v)
 
 
 # ---------------------------------------------------------------- bytes
@@ -89,111 +197,114 @@ def args_of(text):
     return name, args
 
 
-def as_int(word, fallback):
-    try:
-        return int(float(word))
-    except ValueError:
-        return fallback
-
-
 def expected_counts(box):
-    """(inlets, outlets, outlet types) for a box, or (None, message)."""
+    """(inlets, outlets, outlet types, code) for a box, or (None, code, message)."""
     cls = box.get("maxclass")
+    if not is_str(cls):
+        return None, "E_UNKNOWN_OBJECT", "the box has no maxclass"
     if cls in TABLE["boxes"]:
         e = TABLE["boxes"][cls]
-        return (e["in"], e["out"], e["types"]), None
+        return (e["in"], e["out"], e["types"]), None, None
     if cls != "newobj":
-        return None, "maxclass '%s' is not in tools/objects.json" % cls
+        return None, "E_UNKNOWN_OBJECT", "maxclass '%s' is not in tools/objects.json" % cls
     text = box.get("text")
-    if not isinstance(text, str) or not text.strip():
-        return None, "object box has no text"
+    if not is_str(text) or not text.strip():
+        return None, "E_UNKNOWN_OBJECT", "the object box has no text"
     name, args = args_of(text)
     entry = TABLE["objects"].get(name)
     if entry is None:
-        return None, "'%s' is not in tools/objects.json" % name
+        return None, "E_UNKNOWN_OBJECT", "'%s' is not in tools/objects.json" % name
     if "rule" not in entry:
-        return (entry["in"], entry["out"], entry["types"]), None
+        return (entry["in"], entry["out"], entry["types"]), None, None
     rule = entry["rule"]
     n = len(args)
+
+    def count_arg(default):
+        if n == 0:
+            return default
+        k = to_count(args[0])
+        return default if k is None else k
+
     if rule == "trigger":
         if n == 0:
-            return None, "'%s' needs letters after it, for example 't b i'" % name
+            return None, "E_ARGS", "'%s' needs letters after it, for example 't b i'" % name
         names = {"b": "bang", "i": "int", "f": "float"}
-        return (1, n, [names.get(a, "") for a in args]), None
-    if rule == "makenote":
+        ins, outs, types = 1, n, [names.get(a, "") for a in args]
+    elif rule == "makenote":
         if n >= 3:
-            return (4, 3, ["float", "float", "int"]), None
-        return (3, 2, ["float", "float"]), None
-    if rule == "pack":
+            ins, outs, types = 4, 3, ["float", "float", "int"]
+        else:
+            ins, outs, types = 3, 2, ["float", "float"]
+    elif rule == "pack":
+        ins, outs, types = (n if n > 0 else 2), 1, [""]
+    elif rule == "unpack":
         k = n if n > 0 else 2
-        return (k, 1, [""]), None
-    if rule == "unpack":
-        k = n if n > 0 else 2
-        return (1, k, [""] * k), None
-    if rule == "select":
+        ins, outs, types = 1, k, [""] * min(max(k, 0), MAX_PORTS + 1)
+    elif rule == "select":
         k = n + 1 if n > 0 else 2
-        return (k, k, [""] * k), None
-    if rule == "gate":
-        k = as_int(args[0], 1) if n > 0 else 1
-        return (2, k, [""] * k), None
-    if rule == "switch":
-        k = as_int(args[0], 2) if n > 0 else 2
-        return (k + 1, 1, [""]), None
-    if rule == "expr":
-        found = [int(m) for m in re.findall(r"\$[ifs](\d+)", text)]
-        k = max(found) if found else 1
-        return (k, 1, [""]), None
-    if rule == "tapout":
+        ins, outs, types = k, k, [""] * min(k, MAX_PORTS + 1)
+    elif rule == "gate":
+        k = count_arg(1)
+        ins, outs, types = 2, k, [""] * min(max(k, 0), MAX_PORTS + 1)
+    elif rule == "switch":
+        k = count_arg(2)
+        ins, outs, types = k + 1, 1, [""]
+    elif rule == "expr":
+        found = [int(m) for m in re.findall(r"\$[ifs]([0-9]{1,4})", text)]
+        ins, outs, types = (max(found) if found else 1), 1, [""]
+    elif rule == "tapout":
         k = n if n > 0 else 1
-        return (k, k, ["signal"] * k), None
-    if rule == "selector":
-        k = as_int(args[0], 1) if n > 0 else 1
-        return (k + 1, 1, ["signal"]), None
-    if rule == "signalgate":
-        k = as_int(args[0], 1) if n > 0 else 1
-        return (2, k, ["signal"] * k), None
-    return None, "unknown rule '%s' in tools/objects.json" % rule
+        ins, outs, types = k, k, ["signal"] * min(k, MAX_PORTS + 1)
+    elif rule == "selector":
+        k = count_arg(1)
+        ins, outs, types = k + 1, 1, ["signal"]
+    elif rule == "signalgate":
+        k = count_arg(1)
+        ins, outs, types = 2, k, ["signal"] * min(max(k, 0), MAX_PORTS + 1)
+    else:
+        return None, "E_UNKNOWN_OBJECT", "unknown rule '%s' in tools/objects.json" % rule
+    if ins < 1 or outs < 1 or ins > MAX_PORTS or outs > MAX_PORTS:
+        return None, "E_ARGS", ("'%s' would have %d inlets and %d outlets. Use between 1 and %d"
+                                % (text, ins, outs, MAX_PORTS))
+    return (ins, outs, types), None, None
 
 
 # ---------------------------------------------------------------- checks
 
-def is_num(v):
-    return isinstance(v, (int, float)) and not isinstance(v, bool)
-
-
 def check_param(box, p, longnames):
     bid = box["id"]
-    vo = (box.get("saved_attribute_attributes") or {}).get("valueof")
-    if box.get("parameter_enable") != 1 or not isinstance(vo, dict):
+    saa = box.get("saved_attribute_attributes")
+    vo = saa.get("valueof") if isinstance(saa, dict) else None
+    if not is_one(box.get("parameter_enable")) or not isinstance(vo, dict):
         p.add("E_PARAM", "'%s' (%s) needs \"parameter_enable\": 1 and a "
               "saved_attribute_attributes.valueof block, or Live cannot save or automate it"
               % (bid, box["maxclass"]))
         return
     longname = vo.get("parameter_longname")
     short = vo.get("parameter_shortname")
-    if not isinstance(longname, str) or not longname.strip():
+    if not is_str(longname) or not longname.strip():
         p.add("E_PARAM", "'%s' has no parameter_longname (the name Live shows for automation)" % bid)
     elif longname in longnames:
         p.add("E_PARAM", "two controls are both named '%s'. Each parameter_longname must be different" % longname)
     else:
         longnames.add(longname)
-    if not isinstance(short, str) or not short.strip():
+    if not is_str(short) or not short.strip():
         p.add("E_PARAM", "'%s' has no parameter_shortname (the label on the device)" % bid)
     elif len(short) > TABLE["max_short_name"]:
         p.add("E_PARAM", "'%s' label '%s' is longer than %d characters"
               % (bid, short, TABLE["max_short_name"]))
     ptype = vo.get("parameter_type")
-    if ptype not in (0, 1, 2):
+    if not is_int(ptype) or ptype not in (0, 1, 2):
         p.add("E_PARAM", "'%s' parameter_type must be 0 (decimal), 1 (whole number) or 2 (list of choices)" % bid)
         return
     init = vo.get("parameter_initial")
-    if vo.get("parameter_initial_enable") != 1 or not isinstance(init, list) or len(init) != 1 or not is_num(init[0]):
+    if not is_one(vo.get("parameter_initial_enable")) or not isinstance(init, list) or len(init) != 1 or not is_num(init[0]):
         p.add("E_PARAM", "'%s' needs \"parameter_initial_enable\": 1 and \"parameter_initial\": [a number] (its default)" % bid)
         return
     if ptype == 2:
         enum = vo.get("parameter_enum")
-        if not isinstance(enum, list) or len(enum) == 0:
-            p.add("E_PARAM", "'%s' is a list of choices but has no parameter_enum" % bid)
+        if not isinstance(enum, list) or len(enum) == 0 or not all(is_str(e) for e in enum):
+            p.add("E_PARAM", "'%s' is a list of choices but has no parameter_enum list of words" % bid)
             return
         if init[0] < 0 or init[0] > len(enum) - 1:
             p.add("E_PARAM", "'%s' default %s is not one of the %d choices (0 to %d)"
@@ -205,35 +316,42 @@ def check_param(box, p, longnames):
         return
     if lo >= hi:
         p.add("E_PARAM", "'%s' range is empty: parameter_mmin %s is not below parameter_mmax %s" % (bid, lo, hi))
+    elif ptype == 1 and (lo < 0 or hi > 255):
+        p.add("E_PARAM", "'%s' is a whole-number knob (parameter_type 1), which Live keeps between 0 and 255. "
+              "Its range %s to %s does not fit: use parameter_type 0 (decimal) instead" % (bid, lo, hi))
     elif init[0] < lo or init[0] > hi:
         p.add("E_PARAM", "'%s' default %s is outside its range %s to %s" % (bid, init[0], lo, hi))
 
 
+def four_numbers(v):
+    return isinstance(v, list) and len(v) == 4 and all(is_num(x) for x in v)
+
+
 def check_patcher(text):
-    """Check patcher JSON text. Returns (Problems, parsed or None, type code or None)."""
+    """Check patcher JSON text. Returns (Problems, type code or None)."""
     p = Problems()
     try:
-        doc = json.loads(text.decode("ascii"))
+        doc = strict_loads(text.decode("ascii"))
     except ValueError as err:
         p.add("E_JSON", "the file is not valid JSON: %s" % err)
-        return p, None, None
+        return p, None
     patcher = doc.get("patcher") if isinstance(doc, dict) else None
     if not isinstance(patcher, dict) or not isinstance(patcher.get("boxes"), list) or not isinstance(patcher.get("lines"), list):
         p.add("E_TOP", "the file must be {\"patcher\": {... \"boxes\": [...], \"lines\": [...] ...}}")
-        return p, None, None
+        return p, None
 
     project = patcher.get("project")
     amxdtype = project.get("amxdtype") if isinstance(project, dict) else None
-    tinfo = TABLE["types"].get(str(amxdtype))
+    tinfo = TABLE["types"].get(str(amxdtype)) if is_int(amxdtype) else None
     if tinfo is None:
         p.add("E_TYPE", "patcher.project.amxdtype must be 1835887981 (MIDI effect), "
               "1633771873 (audio effect) or 1768515945 (instrument)")
-        return p, None, None
+        return p, None
     code = tinfo["code"]
 
     # device view
     width = patcher.get("devicewidth")
-    if patcher.get("openinpresentation") != 1:
+    if not is_one(patcher.get("openinpresentation")):
         p.add("E_DEVICE", "\"openinpresentation\" must be 1 so Live shows the device view")
     if not is_num(width) or width <= 0 or width > TABLE["max_device_width"]:
         p.add("E_DEVICE", "\"devicewidth\" must be a number above 0 and at most %d" % TABLE["max_device_width"])
@@ -243,7 +361,7 @@ def check_patcher(text):
     order = []
     for item in patcher["boxes"]:
         box = item.get("box") if isinstance(item, dict) else None
-        if not isinstance(box, dict) or not isinstance(box.get("id"), str) or not box["id"]:
+        if not isinstance(box, dict) or not is_str(box.get("id")) or not box["id"]:
             p.add("E_ID", "every entry in boxes must be {\"box\": {\"id\": \"some-name\", ...}}")
             continue
         if box["id"] in boxes:
@@ -259,30 +377,31 @@ def check_patcher(text):
         bid = box["id"]
         if "patcher" in box:
             p.add("E_SUBPATCHER", "'%s' contains a sub-patcher. Keep the whole device in one flat patcher" % bid)
-        exp, why = expected_counts(box)
+        exp, err_code, why = expected_counts(box)
         if exp is None:
-            p.add("E_UNKNOWN_OBJECT", "'%s': %s" % (bid, why))
+            p.add(err_code, "'%s': %s" % (bid, why))
             continue
         ins, outs, types = exp
         counts[bid] = (ins, outs, types)
-        if box.get("numinlets") != ins or box.get("numoutlets") != outs:
+        ni, no = box.get("numinlets"), box.get("numoutlets")
+        if not is_int(ni) or not is_int(no) or ni != ins or no != outs:
+            label = box.get("text") if is_str(box.get("text")) else box["maxclass"]
             p.add("E_COUNTS", "'%s' (%s) must have \"numinlets\": %d and \"numoutlets\": %d"
-                  % (bid, box.get("text", box.get("maxclass")), ins, outs))
-        ot = box.get("outlettype")
-        if ot is not None and (not isinstance(ot, list) or len(ot) != outs):
-            p.add("E_COUNTS", "'%s' outlettype must list %d entries, one per outlet" % (bid, outs))
-        rect = box.get("patching_rect")
-        if not (isinstance(rect, list) and len(rect) == 4 and all(is_num(v) for v in rect)):
+                  % (bid, label, ins, outs))
+        if "outlettype" in box:
+            ot = box["outlettype"]
+            if not isinstance(ot, list) or len(ot) != outs or not all(is_str(t) for t in ot):
+                p.add("E_COUNTS", "'%s' outlettype must list %d words, one per outlet" % (bid, outs))
+        if not four_numbers(box.get("patching_rect")):
             p.add("E_LAYOUT", "'%s' needs \"patching_rect\": [x, y, width, height]" % bid)
-        entry = TABLE["boxes"].get(box.get("maxclass"), {})
-        if entry.get("param"):
+        if TABLE["boxes"].get(box["maxclass"], {}).get("param"):
             check_param(box, p, longnames)
-        if box.get("presentation") == 1:
+        if is_one(box.get("presentation")):
             pr = box.get("presentation_rect")
-            if not (isinstance(pr, list) and len(pr) == 4 and all(is_num(v) for v in pr)):
+            if not four_numbers(pr):
                 p.add("E_LAYOUT", "'%s' is shown on the device, so it needs \"presentation_rect\": [x, y, width, height]" % bid)
                 continue
-            if not box.get("maxclass", "").startswith("live."):
+            if not box["maxclass"].startswith("live."):
                 p.add("E_LAYOUT", "'%s' is shown on the device but is not a live.* object, so it will not follow Live's colours" % bid)
             x, y, w, h = pr
             if x < 0 or y < 0 or y + h > TABLE["device_height"] or (width is not None and x + w > width):
@@ -296,14 +415,16 @@ def check_patcher(text):
                 p.add("E_LAYOUT", "'%s' and '%s' overlap on the device" % (a[0], b[0]))
 
     # patch cords
-    hot = {}
-    into = {}
+    fan = {}     # (source id, outlet) -> list of (destination id, inlet), control outlets only
+    into = {}    # (destination id, inlet) -> list of source ids
     for item in patcher["lines"]:
         line = item.get("patchline") if isinstance(item, dict) else None
         src = line.get("source") if isinstance(line, dict) else None
         dst = line.get("destination") if isinstance(line, dict) else None
-        if not (isinstance(src, list) and isinstance(dst, list) and len(src) == 2 and len(dst) == 2):
-            p.add("E_CORD_BOX", "every entry in lines must be {\"patchline\": {\"source\": [id, outlet], \"destination\": [id, inlet]}}")
+        if not (isinstance(src, list) and isinstance(dst, list) and len(src) == 2 and len(dst) == 2
+                and is_str(src[0]) and is_str(dst[0])):
+            p.add("E_CORD_BOX", "every entry in lines must be {\"patchline\": {\"source\": [\"id\", outlet], "
+                  "\"destination\": [\"id\", inlet]}}")
             continue
         (sid, so), (did, di) = src, dst
         bad = False
@@ -315,26 +436,27 @@ def check_patcher(text):
             continue
         souts = counts[sid][1]
         dins = counts[did][0]
-        if not isinstance(so, int) or so < 0 or so >= souts:
+        if not is_int(so) or so < 0 or so >= souts:
             p.add("E_CORD_PORT", "cord from '%s' outlet %s, but it has %d outlet(s), numbered 0 to %d"
                   % (sid, so, souts, souts - 1))
             continue
-        if not isinstance(di, int) or di < 0 or di >= dins:
+        if not is_int(di) or di < 0 or di >= dins:
             p.add("E_CORD_PORT", "cord into '%s' inlet %s, but it has %d inlet(s), numbered 0 to %d"
                   % (did, di, dins, dins - 1))
             continue
         into.setdefault((did, di), []).append(sid)
-        if di == 0 and counts[sid][2][so] != "signal":
-            hot.setdefault((sid, so), set()).add(did)
-    for (sid, so), dests in sorted(hot.items()):
-        if len(dests) > 1:
-            p.add("E_FANOUT", "'%s' outlet %d goes to the left inlet of %d boxes (%s). The order is not "
-                  "defined, so put a trigger (for example 't b b' or 't f f') in between"
-                  % (sid, so, len(dests), ", ".join(sorted(dests))))
+        if counts[sid][2][so] != "signal":
+            fan.setdefault((sid, so), []).append((did, di))
+    for (sid, so), dests in sorted(fan.items()):
+        if len(dests) > 1 and any(di == 0 for _, di in dests):
+            p.add("E_FANOUT", "'%s' outlet %d goes to %d places, including a left (hot) inlet. Max does not "
+                  "promise an order, so put a trigger in between (for example 't b b' or 't f f') and "
+                  "wire its right outlet to whatever must happen first" % (sid, so, len(dests)))
 
     # what each kind of device must have
     def find(name):
-        return [b for b in order if b.get("maxclass") == "newobj" and args_of(b.get("text", ""))[0] == name]
+        return [b for b in order if b.get("maxclass") == "newobj" and is_str(b.get("text"))
+                and args_of(b["text"])[0] == name]
     kind = tinfo["kind"]
     if code == "mmmm":
         if not find("midiout"):
@@ -366,19 +488,30 @@ def check_patcher(text):
         for box in find("plugout~"):
             for inlet in (0, 1):
                 for sid in into.get((box["id"], inlet), []):
-                    src = boxes[sid]
-                    name, args = args_of(src.get("text", ""))
+                    name, args = args_of(boxes[sid]["text"]) if is_str(boxes[sid].get("text")) else ("", [])
                     ok = name == "clip~" and len(args) == 2
                     if ok:
-                        try:
-                            lo, hi = float(args[0]), float(args[1])
-                            ok = -1.0 <= lo < hi <= 1.0
-                        except ValueError:
-                            ok = False
+                        lo, hi = to_number(args[0]), to_number(args[1])
+                        ok = lo is not None and hi is not None and -1.0 <= lo < hi <= 1.0
                     if not ok:
                         p.add("E_SAFETY", "instrument output must come straight from a limiter such as "
                               "'clip~ -0.5 0.5' (numbers between -1 and 1). '%s' feeds plugout~ directly" % sid)
-    return p, doc, code
+                        continue
+                    for bound in (1, 2):
+                        if (sid, bound) in into:
+                            p.add("E_SAFETY", "the limiter '%s' must keep its fixed numbers. Nothing may be "
+                                  "wired into its inlet %d" % (sid, bound))
+    return p, code
+
+
+def safely(func, *args):
+    """Run a check. An unexpected crash becomes an E_INTERNAL problem."""
+    try:
+        return func(*args)
+    except Exception as err:  # never crash on a bad file
+        p = Problems()
+        p.add("E_INTERNAL", "the checker itself failed (%s: %s). Please report this." % (type(err).__name__, err))
+        return p, None
 
 
 def build_bytes(src_raw):
@@ -387,34 +520,41 @@ def build_bytes(src_raw):
         p = Problems()
         p.add(*prob)
         return p, None
-    p, _, code = check_patcher(text)
+    p, code = safely(check_patcher, text)
     if p.items:
         return p, None
     return p, wrap(text, code)
 
 
-def verify_amxd(data):
+def _verify(data):
     p = Problems()
     if len(data) < 34 or data[0:4] != b"ampf" or data[12:16] != b"meta" or data[24:28] != b"ptch":
         p.add("E_HEADER", "this is not a plain .amxd file (the first 32 bytes are wrong)")
-        return p
+        return p, None
     if struct.unpack("<I", data[4:8])[0] != 4 or struct.unpack("<I", data[16:20])[0] != 4 or struct.unpack("<I", data[20:24])[0] != 0:
         p.add("E_HEADER", "the header fields are not the ones this tool writes")
     code = data[8:12].decode("ascii", "replace")
     size = struct.unpack("<I", data[28:32])[0]
     if size != len(data) - 32:
         p.add("E_SIZE", "the header says the patcher is %d bytes, but %d bytes follow it" % (size, len(data) - 32))
-        return p
+        return p, None
     body = data[32:]
     if body[-2:] != b"\n\x00":
         p.add("E_SIZE", "the file must end with a newline and a zero byte")
-        return p
-    text = body[:-2]
-    sub, _, found = check_patcher(text)
+        return p, None
+    text, prob = normalize(body[:-2])
+    if prob:
+        p.add(*prob)
+        return p, None
+    sub, found = check_patcher(text)
     p.items.extend(sub.items)
     if found is not None and found != code:
         p.add("E_TYPE", "the header says '%s' but the patcher says '%s'" % (code, found))
-    return p
+    return p, None
+
+
+def verify_amxd(data):
+    return safely(_verify, data)[0]
 
 
 # ---------------------------------------------------------------- commands
@@ -442,7 +582,12 @@ def read(path):
 def cmd_build(paths):
     failed = 0
     for src in paths:
+        src = os.path.abspath(src)
         name = os.path.basename(src)
+        if not os.path.isfile(src):
+            print("  E_FILE  %s was not found" % src)
+            failed += 1
+            continue
         p, data = build_bytes(read(src))
         if data is None:
             report(name, p)
@@ -456,7 +601,7 @@ def cmd_build(paths):
             report(os.path.basename(dest), again)
             failed += 1
             continue
-        print("ok  %s  (%d bytes)" % (os.path.relpath(dest, ROOT), len(data)))
+        print("ok  %s  (%d bytes)" % (dest, len(data)))
     return 1 if failed else 0
 
 
@@ -479,6 +624,9 @@ def cmd_check():
 
 
 def cmd_verify(path):
+    if not os.path.isfile(path):
+        print("  E_FILE  %s was not found" % path)
+        return 1
     p = verify_amxd(read(path))
     if p.items:
         report(os.path.basename(path), p)
@@ -489,25 +637,29 @@ def cmd_verify(path):
 
 def cmd_test():
     tests = os.path.join(ROOT, "tests")
-    cases = json.load(open(os.path.join(tests, "cases.json"), encoding="ascii"))["cases"]
+    cases = strict_loads(read(os.path.join(tests, "cases.json")).decode("ascii"))["cases"]
     failed = 0
     for case in cases:
         path = os.path.join(tests, case["file"])
         if path.endswith(".amxd"):
             got = verify_amxd(read(path)).codes()
         else:
-            p, _ = build_bytes(read(path))
-            got = p.codes()
-        if case["expect"] in got:
-            print("ok  %s  caught %s" % (case["file"], case["expect"]))
+            got = build_bytes(read(path))[0].codes()
+        want = case["expect"]
+        if want == "ok":
+            good = not got
         else:
-            print("FAIL  %s  expected %s, got %s" % (case["file"], case["expect"], got or "no problems"))
+            good = want in got and "E_INTERNAL" not in got
+        if good:
+            print("ok  %s  %s" % (case["file"], "accepted" if want == "ok" else "caught " + want))
+        else:
+            print("FAIL  %s  expected %s, got %s" % (case["file"], want, " ".join(got) or "no problems"))
             failed += 1
     # every example builds, and Windows line endings give the same bytes
     for src in sources():
         raw = read(src)
-        p, data = build_bytes(raw)
-        p2, data2 = build_bytes(raw.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+        data = build_bytes(raw)[1]
+        data2 = build_bytes(raw.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))[1]
         if data is None or data != data2:
             print("FAIL  %s  does not build the same way with Windows line endings" % os.path.basename(src))
             failed += 1

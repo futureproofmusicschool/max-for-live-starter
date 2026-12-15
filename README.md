@@ -51,7 +51,7 @@ Windows it needs nothing extra.
 Good to know:
 
 - Turn your speakers or headphones down before you load a new device that
-  makes sound. The example instrument can never go above -6 dB, but a new
+  makes sound. Instruments made here can never go above -6 dB, but a new
   effect can still be loud.
 - While you test, every version gets a new file name (`My Delay v2.amxd`,
   `My Delay v3.amxd`), because Live keeps using the copy it already loaded.
@@ -73,7 +73,7 @@ Live, plus the `.json` source the AI edits.
 |---|---|---|---|
 | Polyrhythm Trigger | MIDI effect | Steps, Hits, Note, Accent | Plays a Euclidean rhythm in time with Live: Hits notes spread as evenly as possible over Steps sixteenth notes. |
 | Pan Tremolo | Audio effect | Rate, Depth, Stereo | Volume movement in time with Live. Stereo 0% is tremolo, 100% is auto pan. |
-| Mono Bass | Instrument | Cutoff, Reso, Decay, Glide, Volume | A one-voice saw bass with a filter, glide between notes, and a hard limit at -6 dB. |
+| Mono Bass | Instrument | Cutoff, Reso, Decay, Glide, Volume | A one-voice saw bass with a filter and glide between notes. It leaves headroom, with a limiter at -6 dB as a safety net. |
 
 ## How it works
 
@@ -86,8 +86,9 @@ There are two builders that do the same job and write the same bytes:
 
 - Mac: `python3 tools/build.py` (Python 3 from Apple's Command Line Tools,
   no packages)
-- Windows: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\build.ps1`
-  (Windows PowerShell 5.1, which every Windows 10 and 11 PC has)
+- Windows: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/build.ps1`
+  (Windows PowerShell 5.1, which every Windows 10 and 11 PC has; the same
+  line works in PowerShell, Command Prompt and Git Bash)
 
 Both take the same words after the name: nothing (build every device), a
 `.json` file (build one), `check` (check every device and that each `.amxd`
@@ -96,21 +97,39 @@ matches its source), `verify` and an `.amxd` file (check a finished file), or
 
 The checks catch patch cords that point at an inlet or outlet that doesn't
 exist, boxes that share an id, objects the builder doesn't know, wrong inlet
-or outlet counts, knobs without a name, range or default, knobs outside the
-device or on top of each other, one outlet feeding several left inlets
-without a trigger, a wrong header or size, and an instrument whose output is
-not limited. `tools/objects.json` lists the objects the builders accept.
-`tests/broken/` holds broken examples that the checks must reject.
+or outlet counts, knobs without a name, range or default, whole-number knobs
+outside Live's 0 to 255, knobs outside the device or on top of each other,
+one outlet feeding a hot inlet and anything else without a trigger, a wrong
+header or size, and an instrument whose output is not limited. Both builders
+read strict JSON with the same rules, so a file that passes on one passes on
+the other. `tools/objects.json` lists the objects the builders accept.
+`tests/broken/` holds broken examples that both builders must reject, and
+`tests/good/` holds examples they must both accept.
 
 The automatic checks on GitHub run both builders, on a Mac with Apple's own
-Python and on Windows with PowerShell 5.1.
+Python and on Windows with PowerShell 5.1. They also build one device by
+path from a folder whose name has a space in it, and from outside the
+project folder.
 
 ## Status
 
-The device files were written for Live 12.4 (which includes Max 9.1). A first
-test version of the Polyrhythm Trigger loaded and played in time in Live
-12.4 on a Mac. Older versions of Live have not been tried. The guide is new and has not
-yet been tried with students. If something goes wrong, please open an issue.
+The three example devices were made for Live 12.4 (which includes Max 9.1)
+and were tested in Live 12.4:
+
+- Polyrhythm Trigger played Steps 16 / Hits 5 and Steps 8 / Hits 3 exactly
+  on the grid with the right accents, and left no stuck notes after three
+  stops in the middle of a pattern.
+- Mono Bass played C1 at 65.4 Hz and E1 at 82.4 Hz, and its output peaked
+  at -6.02 dBFS with every knob at its most extreme setting.
+- Pan Tremolo was at full level on the beat and silent halfway between
+  beats, left and right moved in opposite directions, and at Depth 0 the
+  sound came out bit for bit unchanged.
+
+Since that test, Polyrhythm Trigger got a guard against double hits and
+count-ins, and Mono Bass got more headroom; those two changes have not been
+retested in Live yet. Older versions of Live have not been tried. The guide
+is new and has not yet been tried with students. If something goes wrong,
+please open an issue.
 
 ## Trademarks
 

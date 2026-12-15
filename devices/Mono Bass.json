@@ -26,7 +26,7 @@
     "enablehscroll": 1,
     "enablevscroll": 1,
     "devicewidth": 280.0,
-    "description": "A one-voice saw bass. The newest note always plays; letting go of an older key does nothing. Cutoff and Reso shape the filter (it opens a little on each note), Decay sets how fast the note falls to its held level, Glide slides between notes, Volume sets the level. The output never goes above -6 dB.",
+    "description": "A one-voice saw bass. The newest note always plays; letting go of an older key does nothing. Cutoff and Reso shape the filter (it opens a little on each note), Decay sets how fast the note falls to its held level, Glide slides between notes, Volume sets the level. The sound is kept well below full level, and a limiter makes sure it never goes above -6 dB. Switching the device off releases the note.",
     "digest": "",
     "tags": "",
     "style": "",
@@ -148,7 +148,7 @@
           "id": "volume",
           "maxclass": "live.dial",
           "varname": "Volume",
-          "annotation": "Output level. The device never goes above -6 dB.",
+          "annotation": "Output level. Normal settings stay clean; a limiter stops anything above -6 dB.",
           "numinlets": 1,
           "numoutlets": 2,
           "outlettype": ["", "float"],
@@ -164,7 +164,7 @@
               "parameter_mmin": -48.0,
               "parameter_mmax": 0.0,
               "parameter_unitstyle": 4,
-              "parameter_initial": [-12.0],
+              "parameter_initial": [-6.0],
               "parameter_initial_enable": 1
             }
           }
@@ -310,7 +310,7 @@
           "numinlets": 2,
           "numoutlets": 2,
           "outlettype": ["signal", "bang"],
-          "patching_rect": [200.0, 440.0, 49.0, 22.0]
+          "patching_rect": [200.0, 440.0, 77.0, 22.0]
         }
       },
       {
@@ -502,13 +502,79 @@
       },
       {
         "box": {
+          "id": "reso-comp-amount",
+          "maxclass": "newobj",
+          "text": "*~ -0.6",
+          "numinlets": 2,
+          "numoutlets": 1,
+          "outlettype": ["signal"],
+          "patching_rect": [760.0, 200.0, 63.0, 22.0]
+        }
+      },
+      {
+        "box": {
+          "id": "reso-comp",
+          "maxclass": "newobj",
+          "text": "+~ 1.",
+          "numinlets": 2,
+          "numoutlets": 1,
+          "outlettype": ["signal"],
+          "patching_rect": [760.0, 230.0, 49.0, 22.0]
+        }
+      },
+      {
+        "box": {
+          "id": "reso-trim",
+          "maxclass": "newobj",
+          "text": "*~",
+          "numinlets": 2,
+          "numoutlets": 1,
+          "outlettype": ["signal"],
+          "patching_rect": [200.0, 600.0, 40.0, 22.0]
+        }
+      },
+      {
+        "box": {
+          "id": "headroom",
+          "maxclass": "newobj",
+          "text": "*~ 0.35",
+          "numinlets": 2,
+          "numoutlets": 1,
+          "outlettype": ["signal"],
+          "patching_rect": [200.0, 630.0, 63.0, 22.0]
+        }
+      },
+      {
+        "box": {
           "id": "level",
           "maxclass": "newobj",
           "text": "*~",
           "numinlets": 2,
           "numoutlets": 1,
           "outlettype": ["signal"],
-          "patching_rect": [200.0, 610.0, 40.0, 22.0]
+          "patching_rect": [200.0, 660.0, 40.0, 22.0]
+        }
+      },
+      {
+        "box": {
+          "id": "device",
+          "maxclass": "newobj",
+          "text": "live.thisdevice",
+          "numinlets": 1,
+          "numoutlets": 3,
+          "outlettype": ["bang", "int", "int"],
+          "patching_rect": [20.0, 380.0, 100.0, 22.0]
+        }
+      },
+      {
+        "box": {
+          "id": "turned-off",
+          "maxclass": "newobj",
+          "text": "sel 0",
+          "numinlets": 2,
+          "numoutlets": 2,
+          "outlettype": ["bang", ""],
+          "patching_rect": [20.0, 410.0, 49.0, 22.0]
         }
       },
       {
@@ -519,7 +585,7 @@
           "numinlets": 3,
           "numoutlets": 1,
           "outlettype": ["signal"],
-          "patching_rect": [200.0, 650.0, 100.0, 22.0]
+          "patching_rect": [200.0, 700.0, 100.0, 22.0]
         }
       },
       {
@@ -530,7 +596,7 @@
           "numinlets": 2,
           "numoutlets": 2,
           "outlettype": ["signal", "signal"],
-          "patching_rect": [200.0, 690.0, 70.0, 22.0]
+          "patching_rect": [200.0, 740.0, 70.0, 22.0]
         }
       },
       {
@@ -794,8 +860,50 @@
       },
       {
         "patchline": {
+          "source": ["reso-smooth", 0],
+          "destination": ["reso-comp-amount", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["reso-comp-amount", 0],
+          "destination": ["reso-comp", 0]
+        }
+      },
+      {
+        "patchline": {
           "source": ["amp", 0],
+          "destination": ["reso-trim", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["reso-comp", 0],
+          "destination": ["reso-trim", 1]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["reso-trim", 0],
+          "destination": ["headroom", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["headroom", 0],
           "destination": ["level", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["device", 1],
+          "destination": ["turned-off", 0]
+        }
+      },
+      {
+        "patchline": {
+          "source": ["turned-off", 0],
+          "destination": ["release", 0]
         }
       },
       {

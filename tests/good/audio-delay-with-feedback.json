@@ -1,0 +1,323 @@
+{
+ "patcher": {
+  "fileversion": 1,
+  "classnamespace": "box",
+  "openinpresentation": 1,
+  "devicewidth": 64.0,
+  "boxes": [
+   {
+    "box": {
+     "id": "in",
+     "maxclass": "newobj",
+     "text": "plugin~",
+     "numinlets": 2,
+     "numoutlets": 2,
+     "outlettype": [
+      "signal",
+      "signal"
+     ],
+     "patching_rect": [
+      20.0,
+      20.0,
+      100.0,
+      22.0
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "mix",
+     "maxclass": "newobj",
+     "text": "+~",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "outlettype": [
+      "signal"
+     ],
+     "patching_rect": [
+      20.0,
+      60.0,
+      100.0,
+      22.0
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "write",
+     "maxclass": "newobj",
+     "text": "tapin~ 1000",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "outlettype": [
+      "tapconnect"
+     ],
+     "patching_rect": [
+      20.0,
+      100.0,
+      100.0,
+      22.0
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "read",
+     "maxclass": "newobj",
+     "text": "tapout~ 250",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "outlettype": [
+      "signal"
+     ],
+     "patching_rect": [
+      20.0,
+      140.0,
+      100.0,
+      22.0
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "fb",
+     "maxclass": "newobj",
+     "text": "*~ 0.4",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "outlettype": [
+      "signal"
+     ],
+     "patching_rect": [
+      20.0,
+      180.0,
+      100.0,
+      22.0
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "safe",
+     "maxclass": "newobj",
+     "text": "clip~ -1. 1.",
+     "numinlets": 3,
+     "numoutlets": 1,
+     "outlettype": [
+      "signal"
+     ],
+     "patching_rect": [
+      20.0,
+      220.0,
+      100.0,
+      22.0
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "outl",
+     "maxclass": "newobj",
+     "text": "+~",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "outlettype": [
+      "signal"
+     ],
+     "patching_rect": [
+      20.0,
+      260.0,
+      100.0,
+      22.0
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "outr",
+     "maxclass": "newobj",
+     "text": "+~",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "outlettype": [
+      "signal"
+     ],
+     "patching_rect": [
+      20.0,
+      260.0,
+      100.0,
+      22.0
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "out",
+     "maxclass": "newobj",
+     "text": "plugout~",
+     "numinlets": 2,
+     "numoutlets": 2,
+     "outlettype": [
+      "signal",
+      "signal"
+     ],
+     "patching_rect": [
+      20.0,
+      300.0,
+      100.0,
+      22.0
+     ]
+    }
+   }
+  ],
+  "lines": [
+   {
+    "patchline": {
+     "source": [
+      "in",
+      0
+     ],
+     "destination": [
+      "mix",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "mix",
+      0
+     ],
+     "destination": [
+      "write",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "write",
+      0
+     ],
+     "destination": [
+      "read",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "read",
+      0
+     ],
+     "destination": [
+      "fb",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "fb",
+      0
+     ],
+     "destination": [
+      "safe",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "safe",
+      0
+     ],
+     "destination": [
+      "mix",
+      1
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "in",
+      0
+     ],
+     "destination": [
+      "outl",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "in",
+      1
+     ],
+     "destination": [
+      "outr",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "read",
+      0
+     ],
+     "destination": [
+      "outl",
+      1
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "read",
+      0
+     ],
+     "destination": [
+      "outr",
+      1
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "outl",
+      0
+     ],
+     "destination": [
+      "out",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "outr",
+      0
+     ],
+     "destination": [
+      "out",
+      1
+     ]
+    }
+   }
+  ],
+  "project": {
+   "amxdtype": 1633771873
+  }
+ }
+}

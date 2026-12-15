@@ -1,84 +1,251 @@
-# Build and check Max for Live devices on Windows. Same job as tools/build.py,
-# written for Windows PowerShell 5.1 with nothing extra installed.
+# Build and check Max for Live devices on Windows. Same job and same rules as
+# tools/build.py, written for Windows PowerShell 5.1 with nothing extra
+# installed. tests/ holds the shared cases both tools must pass.
 #
-# Each device has one source file, devices\<Name>.json. That file IS the Max
-# patcher. This script checks it, then writes devices\<Name>.amxd: a 32 byte
+# Each device has one source file, devices/<Name>.json. That file IS the Max
+# patcher. This script checks it, then writes devices/<Name>.amxd: a 32 byte
 # header, the source text, and a newline plus a zero byte. It writes the exact
 # same bytes as build.py.
 #
-# Use (from the project folder):
-#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\build.ps1
+# Use (from the project folder; works the same in PowerShell, cmd and Git Bash):
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools/build.ps1
 #       check and build every device
-#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\build.ps1 "devices\Name.json"
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools/build.ps1 "devices/Name.json"
 #       check and build one device
-#   ... tools\build.ps1 check            check every device and its .amxd
-#   ... tools\build.ps1 verify "x.amxd"  check a finished .amxd file
-#   ... tools\build.ps1 test             run the self tests
+#   ... tools/build.ps1 check            check every device and its .amxd
+#   ... tools/build.ps1 verify "x.amxd"  check a finished .amxd file
+#   ... tools/build.ps1 test             run the self tests
 
 $ErrorActionPreference = 'Stop'
-$Root = Split-Path -Parent $PSScriptRoot
-$Devices = Join-Path $Root 'devices'
-$Table = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText((Join-Path $Root 'tools\objects.json')))
 
-function New-Dict {
-    return ,(New-Object 'System.Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal))
-}
+# ---------------------------------------------------------------- strict JSON
+# Our own parser, so numbers, true/false and repeated names are handled exactly
+# like build.py: whole numbers become [long], other numbers [double], objects a
+# case-sensitive Dictionary, lists an [object[]].
 
-function Get-Prop($Obj, [string]$Name) {
-    if ($null -eq $Obj) { return $null }
-    if (-not ($Obj -is [System.Management.Automation.PSCustomObject])) { return $null }
-    foreach ($p in $Obj.PSObject.Properties) {
-        if ($p.Name -ceq $Name) {
-            if ($null -eq $p.Value) { return $null }
-            return ,$p.Value
+class StrictJson {
+    static [regex]$NumRx = [regex]::new('\G-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?')
+    [string]$S
+    [int]$I
+    [int]$Depth
+
+    StrictJson([string]$Text) {
+        $this.S = $Text
+        $this.I = 0
+        $this.Depth = 0
+    }
+
+    [void] Fail([string]$Why) {
+        throw ('character ' + $this.I + ': ' + $Why)
+    }
+
+    [void] Ws() {
+        while ($this.I -lt $this.S.Length) {
+            $c = $this.S[$this.I]
+            if ($c -ceq ' ' -or $c -ceq "`t" -or $c -ceq "`n" -or $c -ceq "`r") { $this.I++ } else { break }
         }
     }
-    return $null
+
+    [object] Document() {
+        $this.Ws()
+        $v = $this.Value()
+        $this.Ws()
+        if ($this.I -ne $this.S.Length) { $this.Fail('extra text after the end') }
+        return $v
+    }
+
+    [object] Value() {
+        if ($this.I -ge $this.S.Length) { $this.Fail('the file ends too early') }
+        $c = $this.S[$this.I]
+        if ($c -ceq '{') { return $this.Obj() }
+        if ($c -ceq '[') { return $this.Arr() }
+        if ($c -ceq '"') { return $this.Str() }
+        if ($this.Word('true')) { return $true }
+        if ($this.Word('false')) { return $false }
+        if ($this.Word('null')) { return $null }
+        return $this.Num()
+    }
+
+    [bool] Word([string]$W) {
+        if ($this.I + $W.Length -le $this.S.Length -and $this.S.Substring($this.I, $W.Length) -ceq $W) {
+            $this.I += $W.Length
+            return $true
+        }
+        return $false
+    }
+
+    [void] Enter() {
+        $this.Depth++
+        if ($this.Depth -gt 64) { $this.Fail('the file is nested too deeply') }
+    }
+
+    [object] Obj() {
+        $this.Enter()
+        $d = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
+        $this.I++
+        $this.Ws()
+        if ($this.I -lt $this.S.Length -and $this.S[$this.I] -ceq '}') {
+            $this.I++
+            $this.Depth--
+            return $d
+        }
+        while ($true) {
+            $this.Ws()
+            if ($this.I -ge $this.S.Length -or $this.S[$this.I] -cne '"') { $this.Fail('expected a name in double quotes') }
+            $k = $this.Str()
+            $this.Ws()
+            if ($this.I -ge $this.S.Length -or $this.S[$this.I] -cne ':') { $this.Fail('expected a colon') }
+            $this.I++
+            $this.Ws()
+            $v = $this.Value()
+            if ($d.ContainsKey($k)) { $this.Fail('the name "' + $k + '" appears twice in one {...}') }
+            $d[$k] = $v
+            $this.Ws()
+            if ($this.I -ge $this.S.Length) { $this.Fail('the file ends too early') }
+            $c = $this.S[$this.I]
+            $this.I++
+            if ($c -ceq '}') { break }
+            if ($c -cne ',') { $this.Fail('expected a comma or }') }
+        }
+        $this.Depth--
+        return $d
+    }
+
+    [object] Arr() {
+        $this.Enter()
+        $list = New-Object 'System.Collections.Generic.List[object]'
+        $this.I++
+        $this.Ws()
+        if ($this.I -lt $this.S.Length -and $this.S[$this.I] -ceq ']') {
+            $this.I++
+            $this.Depth--
+            return $list.ToArray()
+        }
+        while ($true) {
+            $this.Ws()
+            $list.Add($this.Value())
+            $this.Ws()
+            if ($this.I -ge $this.S.Length) { $this.Fail('the file ends too early') }
+            $c = $this.S[$this.I]
+            $this.I++
+            if ($c -ceq ']') { break }
+            if ($c -cne ',') { $this.Fail('expected a comma or ]') }
+        }
+        $this.Depth--
+        return $list.ToArray()
+    }
+
+    [string] Str() {
+        $sb = New-Object System.Text.StringBuilder
+        $this.I++
+        while ($true) {
+            if ($this.I -ge $this.S.Length) { $this.Fail('a text in quotes never ends') }
+            $c = $this.S[$this.I]
+            $this.I++
+            if ($c -ceq '"') { break }
+            if ([int]$c -lt 32) { $this.Fail('a control character inside quotes') }
+            if ($c -ceq '\') {
+                if ($this.I -ge $this.S.Length) { $this.Fail('a text in quotes never ends') }
+                $e = $this.S[$this.I]
+                $this.I++
+                if ($e -ceq '"') { [void]$sb.Append('"') }
+                elseif ($e -ceq '\') { [void]$sb.Append('\') }
+                elseif ($e -ceq '/') { [void]$sb.Append('/') }
+                elseif ($e -ceq 'b') { [void]$sb.Append([char]8) }
+                elseif ($e -ceq 'f') { [void]$sb.Append([char]12) }
+                elseif ($e -ceq 'n') { [void]$sb.Append([char]10) }
+                elseif ($e -ceq 'r') { [void]$sb.Append([char]13) }
+                elseif ($e -ceq 't') { [void]$sb.Append([char]9) }
+                elseif ($e -ceq 'u') {
+                    if ($this.I + 4 -gt $this.S.Length) { $this.Fail('a short \u escape') }
+                    $hex = $this.S.Substring($this.I, 4)
+                    if ($hex -cnotmatch '^[0-9a-fA-F]{4}$') { $this.Fail('a bad \u escape') }
+                    [void]$sb.Append([char][Convert]::ToInt32($hex, 16))
+                    $this.I += 4
+                }
+                else { $this.Fail('an unknown \ escape') }
+            } else {
+                [void]$sb.Append($c)
+            }
+        }
+        return $sb.ToString()
+    }
+
+    [object] Num() {
+        $m = [StrictJson]::NumRx.Match($this.S, $this.I)
+        if (-not $m.Success -or $m.Length -eq 0) { $this.Fail('expected a value') }
+        $text = $m.Value
+        $this.I += $text.Length
+        $inv = [Globalization.CultureInfo]::InvariantCulture
+        if ($m.Groups[2].Success -or $m.Groups[3].Success) {
+            $d = 0.0
+            if (-not [double]::TryParse($text, [Globalization.NumberStyles]::Float, $inv, [ref]$d) -or [double]::IsInfinity($d) -or [double]::IsNaN($d)) {
+                $this.Fail('the number ' + $text + ' is too large')
+            }
+            return $d
+        }
+        if ($text.TrimStart('-').Length -gt 15) { $this.Fail('the number ' + $text + ' is too large') }
+        return [long]::Parse($text, $inv)
+    }
 }
 
-function Has-Prop($Obj, [string]$Name) {
-    if ($null -eq $Obj) { return $false }
-    if (-not ($Obj -is [System.Management.Automation.PSCustomObject])) { return $false }
-    foreach ($p in $Obj.PSObject.Properties) { if ($p.Name -ceq $Name) { return $true } }
-    return $false
+function Read-Json([string]$Text) {
+    $p = [StrictJson]::new($Text)
+    return ,($p.Document())
 }
 
-function Is-Num($V) {
-    if ($null -eq $V) { return $false }
-    return ($V -is [int]) -or ($V -is [long]) -or ($V -is [double]) -or ($V -is [decimal]) -or ($V -is [single])
+$Root = Split-Path -Parent $PSScriptRoot
+$Devices = Join-Path $Root 'devices'
+$Table = Read-Json ([IO.File]::ReadAllText((Join-Path $Root 'tools/objects.json')))
+$BoxTable = $Table['boxes']
+$ObjTable = $Table['objects']
+$TypeTable = $Table['types']
+$DeviceHeight = [double]$Table['device_height']
+$MaxWidth = [double]$Table['max_device_width']
+$MaxShort = [int]$Table['max_short_name']
+$MaxPorts = 64
+$NumberWord = '^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$'
+
+# ---------------------------------------------------------------- types
+
+function Is-Obj($V) { return ($null -ne $V) -and ($V -is [System.Collections.Generic.Dictionary[string,object]]) }
+function Is-List($V) { return ($null -ne $V) -and ($V -is [object[]]) }
+function Is-Int($V) { return ($null -ne $V) -and ($V -is [long]) }
+function Is-Num($V) { return ($null -ne $V) -and (($V -is [long]) -or ($V -is [double])) }
+function Is-Str($V) { return ($null -ne $V) -and ($V -is [string]) }
+function Is-One($V) { return (Is-Int $V) -and ($V -eq 1) }
+
+function Get-Prop($Obj, [string]$Name) {
+    if (-not (Is-Obj $Obj)) { return $null }
+    if (-not $Obj.ContainsKey($Name)) { return $null }
+    return ,($Obj[$Name])
 }
 
-function Is-Int($V) {
-    if ($null -eq $V) { return $false }
-    return ($V -is [int]) -or ($V -is [long])
+function To-Number([string]$Word) {
+    if ($Word -cnotmatch $NumberWord) { return $null }
+    $d = 0.0
+    if (-not [double]::TryParse($Word, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$d)) { return $null }
+    if ([double]::IsInfinity($d) -or [double]::IsNaN($d)) { return $null }
+    return $d
 }
 
-function Is-List($V) {
-    if ($null -eq $V) { return $false }
-    return ($V -is [System.Array])
+function To-Count([string]$Word) {
+    if ($Word -cnotmatch $NumberWord) { return $null }
+    $d = To-Number $Word
+    if ($null -eq $d) { return -1 }
+    if ([math]::Abs($d) -gt 1000000) { return -1 }
+    return [int][math]::Truncate($d)
 }
-
-function Is-Obj($V) {
-    if ($null -eq $V) { return $false }
-    return ($V -is [System.Management.Automation.PSCustomObject])
-}
-
-# Table lookups, case-sensitive like Max.
-$BoxTable = New-Dict
-foreach ($p in $Table.boxes.PSObject.Properties) { $BoxTable[$p.Name] = $p.Value }
-$ObjTable = New-Dict
-foreach ($p in $Table.objects.PSObject.Properties) { $ObjTable[$p.Name] = $p.Value }
-$TypeTable = New-Dict
-foreach ($p in $Table.types.PSObject.Properties) { $TypeTable[$p.Name] = $p.Value }
-$DeviceHeight = [double]$Table.device_height
-$MaxWidth = [double]$Table.max_device_width
-$MaxShort = [int]$Table.max_short_name
 
 function Add-Problem($P, [string]$Code, [string]$Msg) {
     [void]$P.Add((New-Object PSObject -Property @{ Code = $Code; Msg = $Msg }))
 }
 
 function New-Problems {
+    return ,(New-Object System.Collections.ArrayList)
+}
+
+function New-List {
     return ,(New-Object System.Collections.ArrayList)
 }
 
@@ -103,26 +270,19 @@ function Normalize-Source([byte[]]$Raw) {
     return @{ Text = $out.ToArray(); Code = $null; Msg = $null }
 }
 
-function Get-Header([string]$TypeCode, [int]$BodyLen) {
-    $ms = New-Object System.IO.MemoryStream
-    $parts = @(
-        [Text.Encoding]::ASCII.GetBytes('ampf'),
-        [BitConverter]::GetBytes([uint32]4),
-        [Text.Encoding]::ASCII.GetBytes($TypeCode),
-        [Text.Encoding]::ASCII.GetBytes('meta'),
-        [BitConverter]::GetBytes([uint32]4),
-        [BitConverter]::GetBytes([uint32]0),
-        [Text.Encoding]::ASCII.GetBytes('ptch'),
-        [BitConverter]::GetBytes([uint32]$BodyLen)
-    )
-    foreach ($part in $parts) { $ms.Write($part, 0, $part.Length) }
-    return ,($ms.ToArray())
-}
-
 function Wrap-Device([byte[]]$Text, [string]$TypeCode) {
-    $head = Get-Header $TypeCode ($Text.Length + 2)
     $ms = New-Object System.IO.MemoryStream
-    $ms.Write($head, 0, $head.Length)
+    $ascii = [Text.Encoding]::ASCII
+    $parts = New-List
+    [void]$parts.Add($ascii.GetBytes('ampf'))
+    [void]$parts.Add([BitConverter]::GetBytes([uint32]4))
+    [void]$parts.Add($ascii.GetBytes($TypeCode))
+    [void]$parts.Add($ascii.GetBytes('meta'))
+    [void]$parts.Add([BitConverter]::GetBytes([uint32]4))
+    [void]$parts.Add([BitConverter]::GetBytes([uint32]0))
+    [void]$parts.Add($ascii.GetBytes('ptch'))
+    [void]$parts.Add([BitConverter]::GetBytes([uint32]($Text.Length + 2)))
+    foreach ($part in $parts) { $ms.Write($part, 0, $part.Length) }
     $ms.Write($Text, 0, $Text.Length)
     $ms.WriteByte(10)
     $ms.WriteByte(0)
@@ -131,168 +291,153 @@ function Wrap-Device([byte[]]$Text, [string]$TypeCode) {
 
 # ---------------------------------------------------------------- object table
 
-function Get-Words([string]$Text) {
-    $list = New-Object System.Collections.ArrayList
-    foreach ($m in [regex]::Matches($Text, '"(?:[^"\\]|\\.)*"|\S+')) { [void]$list.Add($m.Value) }
-    return ,$list
-}
-
 function Get-NameArgs([string]$Text) {
-    $words = Get-Words $Text
     $name = ''
-    if ($words.Count -gt 0) { $name = $words[0] }
-    $rest = New-Object System.Collections.ArrayList
-    for ($i = 1; $i -lt $words.Count; $i++) {
-        if ($words[$i].StartsWith('@')) { break }
-        [void]$rest.Add($words[$i])
+    $rest = New-List
+    $first = $true
+    foreach ($m in [regex]::Matches($Text, '"(?:[^"\\]|\\.)*"|\S+')) {
+        $w = $m.Value
+        if ($first) { $name = $w; $first = $false; continue }
+        if ($w.StartsWith('@', [StringComparison]::Ordinal)) { break }
+        [void]$rest.Add($w)
     }
     return @{ Name = $name; Args = $rest }
 }
 
-function To-Double([string]$Word) {
-    $d = 0.0
-    $ok = [double]::TryParse($Word, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$d)
-    if ($ok) { return $d }
-    return $null
-}
-
-function To-Int([string]$Word, [int]$Fallback) {
-    $d = To-Double $Word
-    if ($null -eq $d) { return $Fallback }
-    return [int][math]::Truncate($d)
-}
-
-function Repeat-Type([string]$T, [int]$N) {
-    $a = New-Object System.Collections.ArrayList
-    for ($i = 0; $i -lt $N; $i++) { [void]$a.Add($T) }
+function Make-Types([string]$T, [int]$N) {
+    $a = New-List
+    $k = [math]::Min([math]::Max($N, 0), $MaxPorts + 1)
+    for ($i = 0; $i -lt $k; $i++) { [void]$a.Add($T) }
     return ,$a
 }
 
+# Returns a hashtable: In, Out, Types (an ArrayList), or Code and Why.
 function Get-Expected($Box) {
-    $cls = [string](Get-Prop $Box 'maxclass')
+    $cls = Get-Prop $Box 'maxclass'
+    if (-not (Is-Str $cls)) { return @{ Code = 'E_UNKNOWN_OBJECT'; Why = 'the box has no maxclass' } }
     if ($BoxTable.ContainsKey($cls)) {
         $e = $BoxTable[$cls]
-        return @{ In = [int](Get-Prop $e 'in'); Out = [int](Get-Prop $e 'out'); Types = @(Get-Prop $e 'types'); Why = $null }
+        $types = New-List
+        foreach ($t in $e['types']) { [void]$types.Add($t) }
+        return @{ In = [int]$e['in']; Out = [int]$e['out']; Types = $types; Code = $null }
     }
-    if ($cls -cne 'newobj') { return @{ Why = ("maxclass '" + $cls + "' is not in tools/objects.json") } }
+    if ($cls -cne 'newobj') { return @{ Code = 'E_UNKNOWN_OBJECT'; Why = ("maxclass '" + $cls + "' is not in tools/objects.json") } }
     $text = Get-Prop $Box 'text'
-    if (-not ($text -is [string]) -or $text.Trim().Length -eq 0) { return @{ Why = 'object box has no text' } }
+    if (-not (Is-Str $text) -or $text.Trim().Length -eq 0) { return @{ Code = 'E_UNKNOWN_OBJECT'; Why = 'the object box has no text' } }
     $na = Get-NameArgs $text
     $name = $na.Name
-    $argv = $na.Args
-    $n = $argv.Count
-    if (-not $ObjTable.ContainsKey($name)) { return @{ Why = ("'" + $name + "' is not in tools/objects.json") } }
+    $words = $na.Args
+    $n = $words.Count
+    if (-not $ObjTable.ContainsKey($name)) { return @{ Code = 'E_UNKNOWN_OBJECT'; Why = ("'" + $name + "' is not in tools/objects.json") } }
     $entry = $ObjTable[$name]
-    $rule = Get-Prop $entry 'rule'
-    if ($null -eq $rule) {
-        return @{ In = [int](Get-Prop $entry 'in'); Out = [int](Get-Prop $entry 'out'); Types = @(Get-Prop $entry 'types'); Why = $null }
+    if (-not $entry.ContainsKey('rule')) {
+        $types = New-List
+        foreach ($t in $entry['types']) { [void]$types.Add($t) }
+        return @{ In = [int]$entry['in']; Out = [int]$entry['out']; Types = $types; Code = $null }
     }
-    switch -CaseSensitive ($rule) {
-        'trigger' {
-            if ($n -eq 0) { return @{ Why = ("'" + $name + "' needs letters after it, for example 't b i'") } }
-            $types = New-Object System.Collections.ArrayList
-            foreach ($a in $argv) {
-                if ($a -ceq 'b') { [void]$types.Add('bang') }
-                elseif ($a -ceq 'i') { [void]$types.Add('int') }
-                elseif ($a -ceq 'f') { [void]$types.Add('float') }
-                else { [void]$types.Add('') }
-            }
-            return @{ In = 1; Out = $n; Types = @($types); Why = $null }
+    $rule = [string]$entry['rule']
+    $countArg = $null
+    if ($n -gt 0) { $countArg = To-Count $words[0] }
+    $ins = 0; $outs = 0; $types = $null
+    if ($rule -ceq 'trigger') {
+        if ($n -eq 0) { return @{ Code = 'E_ARGS'; Why = ("'" + $name + "' needs letters after it, for example 't b i'") } }
+        $types = New-List
+        foreach ($a in $words) {
+            if ($a -ceq 'b') { [void]$types.Add('bang') }
+            elseif ($a -ceq 'i') { [void]$types.Add('int') }
+            elseif ($a -ceq 'f') { [void]$types.Add('float') }
+            else { [void]$types.Add('') }
         }
-        'makenote' {
-            if ($n -ge 3) { return @{ In = 4; Out = 3; Types = @('float', 'float', 'int'); Why = $null } }
-            return @{ In = 3; Out = 2; Types = @('float', 'float'); Why = $null }
+        $ins = 1; $outs = $n
+    } elseif ($rule -ceq 'makenote') {
+        if ($n -ge 3) { $ins = 4; $outs = 3; $types = Make-Types 'float' 2; [void]$types.Add('int') }
+        else { $ins = 3; $outs = 2; $types = Make-Types 'float' 2 }
+    } elseif ($rule -ceq 'pack') {
+        $ins = 2; if ($n -gt 0) { $ins = $n }
+        $outs = 1; $types = Make-Types '' 1
+    } elseif ($rule -ceq 'unpack') {
+        $outs = 2; if ($n -gt 0) { $outs = $n }
+        $ins = 1; $types = Make-Types '' $outs
+    } elseif ($rule -ceq 'select') {
+        $k = 2; if ($n -gt 0) { $k = $n + 1 }
+        $ins = $k; $outs = $k; $types = Make-Types '' $k
+    } elseif ($rule -ceq 'gate') {
+        $k = 1; if ($null -ne $countArg) { $k = $countArg }
+        $ins = 2; $outs = $k; $types = Make-Types '' $k
+    } elseif ($rule -ceq 'switch') {
+        $k = 2; if ($null -ne $countArg) { $k = $countArg }
+        $ins = $k + 1; $outs = 1; $types = Make-Types '' 1
+    } elseif ($rule -ceq 'expr') {
+        $k = 0
+        foreach ($m in [regex]::Matches($text, '\$[ifs]([0-9]{1,4})')) {
+            $v = [int]$m.Groups[1].Value
+            if ($v -gt $k) { $k = $v }
         }
-        'pack' {
-            $k = 2; if ($n -gt 0) { $k = $n }
-            return @{ In = $k; Out = 1; Types = @(''); Why = $null }
-        }
-        'unpack' {
-            $k = 2; if ($n -gt 0) { $k = $n }
-            return @{ In = 1; Out = $k; Types = @(Repeat-Type '' $k); Why = $null }
-        }
-        'select' {
-            $k = 2; if ($n -gt 0) { $k = $n + 1 }
-            return @{ In = $k; Out = $k; Types = @(Repeat-Type '' $k); Why = $null }
-        }
-        'gate' {
-            $k = 1; if ($n -gt 0) { $k = To-Int $argv[0] 1 }
-            return @{ In = 2; Out = $k; Types = @(Repeat-Type '' $k); Why = $null }
-        }
-        'switch' {
-            $k = 2; if ($n -gt 0) { $k = To-Int $argv[0] 2 }
-            return @{ In = $k + 1; Out = 1; Types = @(''); Why = $null }
-        }
-        'expr' {
-            $k = 0
-            foreach ($m in [regex]::Matches($text, '\$[ifs](\d+)')) {
-                $v = [int]$m.Groups[1].Value
-                if ($v -gt $k) { $k = $v }
-            }
-            if ($k -eq 0) { $k = 1 }
-            return @{ In = $k; Out = 1; Types = @(''); Why = $null }
-        }
-        'tapout' {
-            $k = 1; if ($n -gt 0) { $k = $n }
-            return @{ In = $k; Out = $k; Types = @(Repeat-Type 'signal' $k); Why = $null }
-        }
-        'selector' {
-            $k = 1; if ($n -gt 0) { $k = To-Int $argv[0] 1 }
-            return @{ In = $k + 1; Out = 1; Types = @('signal'); Why = $null }
-        }
-        'signalgate' {
-            $k = 1; if ($n -gt 0) { $k = To-Int $argv[0] 1 }
-            return @{ In = 2; Out = $k; Types = @(Repeat-Type 'signal' $k); Why = $null }
-        }
+        if ($k -eq 0) { $k = 1 }
+        $ins = $k; $outs = 1; $types = Make-Types '' 1
+    } elseif ($rule -ceq 'tapout') {
+        $k = 1; if ($n -gt 0) { $k = $n }
+        $ins = $k; $outs = $k; $types = Make-Types 'signal' $k
+    } elseif ($rule -ceq 'selector') {
+        $k = 1; if ($null -ne $countArg) { $k = $countArg }
+        $ins = $k + 1; $outs = 1; $types = Make-Types 'signal' 1
+    } elseif ($rule -ceq 'signalgate') {
+        $k = 1; if ($null -ne $countArg) { $k = $countArg }
+        $ins = 2; $outs = $k; $types = Make-Types 'signal' $k
+    } else {
+        return @{ Code = 'E_UNKNOWN_OBJECT'; Why = ("unknown rule '" + $rule + "' in tools/objects.json") }
     }
-    return @{ Why = ("unknown rule '" + $rule + "' in tools/objects.json") }
+    if ($ins -lt 1 -or $outs -lt 1 -or $ins -gt $MaxPorts -or $outs -gt $MaxPorts) {
+        return @{ Code = 'E_ARGS'; Why = ("'" + $text + "' would have " + $ins + " inlets and " + $outs + " outlets. Use between 1 and " + $MaxPorts) }
+    }
+    return @{ In = $ins; Out = $outs; Types = $types; Code = $null }
 }
 
 # ---------------------------------------------------------------- checks
 
 function Check-Param($Box, $P, $LongNames) {
-    $bid = [string](Get-Prop $Box 'id')
+    $bid = [string]$Box['id']
     $saa = Get-Prop $Box 'saved_attribute_attributes'
     $vo = Get-Prop $saa 'valueof'
-    $enable = Get-Prop $Box 'parameter_enable'
-    if (-not ((Is-Num $enable) -and $enable -eq 1) -or -not (Is-Obj $vo)) {
+    if (-not (Is-One (Get-Prop $Box 'parameter_enable')) -or -not (Is-Obj $vo)) {
         Add-Problem $P 'E_PARAM' ("'" + $bid + "' needs ""parameter_enable"": 1 and a saved_attribute_attributes.valueof block, or Live cannot save or automate it")
         return
     }
     $long = Get-Prop $vo 'parameter_longname'
     $short = Get-Prop $vo 'parameter_shortname'
-    if (-not ($long -is [string]) -or $long.Trim().Length -eq 0) {
+    if (-not (Is-Str $long) -or $long.Trim().Length -eq 0) {
         Add-Problem $P 'E_PARAM' ("'" + $bid + "' has no parameter_longname (the name Live shows for automation)")
     } elseif ($LongNames.Contains($long)) {
         Add-Problem $P 'E_PARAM' ("two controls are both named '" + $long + "'. Each parameter_longname must be different")
     } else {
         [void]$LongNames.Add($long)
     }
-    if (-not ($short -is [string]) -or $short.Trim().Length -eq 0) {
+    if (-not (Is-Str $short) -or $short.Trim().Length -eq 0) {
         Add-Problem $P 'E_PARAM' ("'" + $bid + "' has no parameter_shortname (the label on the device)")
     } elseif ($short.Length -gt $MaxShort) {
         Add-Problem $P 'E_PARAM' ("'" + $bid + "' label '" + $short + "' is longer than " + $MaxShort + " characters")
     }
     $ptype = Get-Prop $vo 'parameter_type'
-    if (-not (Is-Num $ptype) -or -not ($ptype -eq 0 -or $ptype -eq 1 -or $ptype -eq 2)) {
+    if (-not (Is-Int $ptype) -or -not ($ptype -eq 0 -or $ptype -eq 1 -or $ptype -eq 2)) {
         Add-Problem $P 'E_PARAM' ("'" + $bid + "' parameter_type must be 0 (decimal), 1 (whole number) or 2 (list of choices)")
         return
     }
     $init = Get-Prop $vo 'parameter_initial'
-    $ie = Get-Prop $vo 'parameter_initial_enable'
-    if (-not ((Is-Num $ie) -and $ie -eq 1) -or -not (Is-List $init) -or $init.Count -ne 1 -or -not (Is-Num $init[0])) {
+    if (-not (Is-One (Get-Prop $vo 'parameter_initial_enable')) -or -not (Is-List $init) -or $init.Length -ne 1 -or -not (Is-Num $init[0])) {
         Add-Problem $P 'E_PARAM' ("'" + $bid + "' needs ""parameter_initial_enable"": 1 and ""parameter_initial"": [a number] (its default)")
         return
     }
     $iv = [double]$init[0]
     if ($ptype -eq 2) {
         $enum = Get-Prop $vo 'parameter_enum'
-        if (-not (Is-List $enum) -or $enum.Count -eq 0) {
-            Add-Problem $P 'E_PARAM' ("'" + $bid + "' is a list of choices but has no parameter_enum")
+        $enumOk = (Is-List $enum) -and $enum.Length -gt 0
+        if ($enumOk) { foreach ($e in $enum) { if (-not (Is-Str $e)) { $enumOk = $false } } }
+        if (-not $enumOk) {
+            Add-Problem $P 'E_PARAM' ("'" + $bid + "' is a list of choices but has no parameter_enum list of words")
             return
         }
-        if ($iv -lt 0 -or $iv -gt ($enum.Count - 1)) {
-            Add-Problem $P 'E_PARAM' ("'" + $bid + "' default " + $iv + " is not one of the " + $enum.Count + " choices")
+        if ($iv -lt 0 -or $iv -gt ($enum.Length - 1)) {
+            Add-Problem $P 'E_PARAM' ("'" + $bid + "' default " + $iv + " is not one of the " + $enum.Length + " choices")
         }
         return
     }
@@ -302,22 +447,29 @@ function Check-Param($Box, $P, $LongNames) {
         Add-Problem $P 'E_PARAM' ("'" + $bid + "' needs a number for parameter_mmin and parameter_mmax (its range)")
         return
     }
-    if ([double]$lo -ge [double]$hi) {
+    $dlo = [double]$lo; $dhi = [double]$hi
+    if ($dlo -ge $dhi) {
         Add-Problem $P 'E_PARAM' ("'" + $bid + "' range is empty: parameter_mmin " + $lo + " is not below parameter_mmax " + $hi)
-    } elseif ($iv -lt [double]$lo -or $iv -gt [double]$hi) {
+    } elseif ($ptype -eq 1 -and ($dlo -lt 0 -or $dhi -gt 255)) {
+        Add-Problem $P 'E_PARAM' ("'" + $bid + "' is a whole-number knob (parameter_type 1), which Live keeps between 0 and 255. Its range " + $lo + " to " + $hi + " does not fit: use parameter_type 0 (decimal) instead")
+    } elseif ($iv -lt $dlo -or $iv -gt $dhi) {
         Add-Problem $P 'E_PARAM' ("'" + $bid + "' default " + $iv + " is outside its range " + $lo + " to " + $hi)
     }
 }
 
+function Is-FourNumbers($V) {
+    if (-not (Is-List $V) -or $V.Length -ne 4) { return $false }
+    foreach ($x in $V) { if (-not (Is-Num $x)) { return $false } }
+    return $true
+}
+
 function Find-Objects($Order, [string]$Name) {
-    $found = New-Object System.Collections.ArrayList
+    $found = New-List
     foreach ($b in $Order) {
-        if ((Get-Prop $b 'maxclass') -ceq 'newobj') {
-            $t = Get-Prop $b 'text'
-            if ($t -is [string]) {
-                $na = Get-NameArgs $t
-                if ($na.Name -ceq $Name) { [void]$found.Add($b) }
-            }
+        $t = Get-Prop $b 'text'
+        $c = Get-Prop $b 'maxclass'
+        if ((Is-Str $c) -and ($c -ceq 'newobj') -and (Is-Str $t)) {
+            if ((Get-NameArgs $t).Name -ceq $Name) { [void]$found.Add($b) }
         }
     }
     return ,$found
@@ -327,7 +479,7 @@ function Check-Patcher([byte[]]$Text) {
     $P = New-Problems
     $str = [Text.Encoding]::ASCII.GetString($Text)
     try {
-        $doc = ConvertFrom-Json -InputObject $str
+        $doc = Read-Json $str
     } catch {
         Add-Problem $P 'E_JSON' ('the file is not valid JSON: ' + $_.Exception.Message)
         return @{ P = $P; Code = $null }
@@ -339,21 +491,18 @@ function Check-Patcher([byte[]]$Text) {
         Add-Problem $P 'E_TOP' 'the file must be {"patcher": {... "boxes": [...], "lines": [...] ...}}'
         return @{ P = $P; Code = $null }
     }
-    $project = Get-Prop $patcher 'project'
-    $amxdtype = Get-Prop $project 'amxdtype'
+    $amxdtype = Get-Prop (Get-Prop $patcher 'project') 'amxdtype'
     $key = ''
-    if (Is-Num $amxdtype) { $key = ([long]$amxdtype).ToString([Globalization.CultureInfo]::InvariantCulture) }
+    if (Is-Int $amxdtype) { $key = $amxdtype.ToString([Globalization.CultureInfo]::InvariantCulture) }
     if (-not $TypeTable.ContainsKey($key)) {
         Add-Problem $P 'E_TYPE' 'patcher.project.amxdtype must be 1835887981 (MIDI effect), 1633771873 (audio effect) or 1768515945 (instrument)'
         return @{ P = $P; Code = $null }
     }
-    $tinfo = $TypeTable[$key]
-    $code = [string]$tinfo.code
-    $kind = [string]$tinfo.kind
+    $code = [string]$TypeTable[$key]['code']
+    $kind = [string]$TypeTable[$key]['kind']
 
     $width = Get-Prop $patcher 'devicewidth'
-    $oip = Get-Prop $patcher 'openinpresentation'
-    if (-not ((Is-Num $oip) -and $oip -eq 1)) {
+    if (-not (Is-One (Get-Prop $patcher 'openinpresentation'))) {
         Add-Problem $P 'E_DEVICE' '"openinpresentation" must be 1 so Live shows the device view'
     }
     if (-not (Is-Num $width) -or [double]$width -le 0 -or [double]$width -gt $MaxWidth) {
@@ -361,12 +510,12 @@ function Check-Patcher([byte[]]$Text) {
         $width = $null
     }
 
-    $boxes = New-Dict
-    $order = New-Object System.Collections.ArrayList
+    $boxes = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
+    $order = New-List
     foreach ($item in $boxList) {
         $box = Get-Prop $item 'box'
         $bid = Get-Prop $box 'id'
-        if (-not (Is-Obj $box) -or -not ($bid -is [string]) -or $bid.Length -eq 0) {
+        if (-not (Is-Obj $box) -or -not (Is-Str $bid) -or $bid.Length -eq 0) {
             Add-Problem $P 'E_ID' 'every entry in boxes must be {"box": {"id": "some-name", ...}}'
             continue
         }
@@ -378,49 +527,45 @@ function Check-Patcher([byte[]]$Text) {
         [void]$order.Add($box)
     }
 
-    $counts = New-Dict
+    $counts = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
     $longNames = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
-    $shown = New-Object System.Collections.ArrayList
+    $shown = New-List
     foreach ($box in $order) {
-        $bid = [string](Get-Prop $box 'id')
-        $cls = [string](Get-Prop $box 'maxclass')
-        if (Has-Prop $box 'patcher') {
+        $bid = [string]$box['id']
+        if ($box.ContainsKey('patcher')) {
             Add-Problem $P 'E_SUBPATCHER' ("'" + $bid + "' contains a sub-patcher. Keep the whole device in one flat patcher")
         }
         $exp = Get-Expected $box
-        if ($null -ne $exp.Why) {
-            Add-Problem $P 'E_UNKNOWN_OBJECT' ("'" + $bid + "': " + $exp.Why)
+        if ($null -ne $exp.Code) {
+            Add-Problem $P $exp.Code ("'" + $bid + "': " + $exp.Why)
             continue
         }
         $counts[$bid] = $exp
+        $cls = [string]$box['maxclass']
         $ni = Get-Prop $box 'numinlets'
         $no = Get-Prop $box 'numoutlets'
-        if (-not (Is-Num $ni) -or -not (Is-Num $no) -or $ni -ne $exp.In -or $no -ne $exp.Out) {
+        if (-not (Is-Int $ni) -or -not (Is-Int $no) -or $ni -ne $exp.In -or $no -ne $exp.Out) {
             $label = Get-Prop $box 'text'
-            if ($null -eq $label) { $label = $cls }
+            if (-not (Is-Str $label)) { $label = $cls }
             Add-Problem $P 'E_COUNTS' ("'" + $bid + "' (" + $label + ") must have ""numinlets"": " + $exp.In + " and ""numoutlets"": " + $exp.Out)
         }
-        if (Has-Prop $box 'outlettype') {
-            $ot = Get-Prop $box 'outlettype'
-            if (-not (Is-List $ot) -or $ot.Count -ne $exp.Out) {
-                Add-Problem $P 'E_COUNTS' ("'" + $bid + "' outlettype must list " + $exp.Out + " entries, one per outlet")
+        if ($box.ContainsKey('outlettype')) {
+            $ot = $box['outlettype']
+            $otOk = (Is-List $ot) -and $ot.Length -eq $exp.Out
+            if ($otOk) { foreach ($t in $ot) { if (-not (Is-Str $t)) { $otOk = $false } } }
+            if (-not $otOk) {
+                Add-Problem $P 'E_COUNTS' ("'" + $bid + "' outlettype must list " + $exp.Out + " words, one per outlet")
             }
         }
-        $rect = Get-Prop $box 'patching_rect'
-        $rectOk = (Is-List $rect) -and $rect.Count -eq 4
-        if ($rectOk) { foreach ($v in $rect) { if (-not (Is-Num $v)) { $rectOk = $false } } }
-        if (-not $rectOk) {
+        if (-not (Is-FourNumbers (Get-Prop $box 'patching_rect'))) {
             Add-Problem $P 'E_LAYOUT' ("'" + $bid + "' needs ""patching_rect"": [x, y, width, height]")
         }
-        if ($BoxTable.ContainsKey($cls) -and (Has-Prop $BoxTable[$cls] 'param')) {
+        if ($BoxTable.ContainsKey($cls) -and $BoxTable[$cls].ContainsKey('param')) {
             Check-Param $box $P $longNames
         }
-        $pres = Get-Prop $box 'presentation'
-        if ((Is-Num $pres) -and $pres -eq 1) {
+        if (Is-One (Get-Prop $box 'presentation')) {
             $pr = Get-Prop $box 'presentation_rect'
-            $prOk = (Is-List $pr) -and $pr.Count -eq 4
-            if ($prOk) { foreach ($v in $pr) { if (-not (Is-Num $v)) { $prOk = $false } } }
-            if (-not $prOk) {
+            if (-not (Is-FourNumbers $pr)) {
                 Add-Problem $P 'E_LAYOUT' ("'" + $bid + "' is shown on the device, so it needs ""presentation_rect"": [x, y, width, height]")
                 continue
             }
@@ -431,27 +576,27 @@ function Check-Patcher([byte[]]$Text) {
             if ($x -lt 0 -or $y -lt 0 -or ($y + $h) -gt $DeviceHeight -or ($null -ne $width -and ($x + $w) -gt [double]$width)) {
                 Add-Problem $P 'E_LAYOUT' ("'" + $bid + "' sits outside the device (width " + $width + ", height " + $DeviceHeight + ")")
             }
-            [void]$shown.Add(@($bid, $x, $y, $w, $h))
+            [void]$shown.Add((New-Object PSObject -Property @{ Id = $bid; X = $x; Y = $y; W = $w; H = $h }))
         }
     }
     for ($i = 0; $i -lt $shown.Count; $i++) {
         for ($j = $i + 1; $j -lt $shown.Count; $j++) {
             $a = $shown[$i]; $b = $shown[$j]
-            if ($a[1] -lt ($b[1] + $b[3]) -and $b[1] -lt ($a[1] + $a[3]) -and $a[2] -lt ($b[2] + $b[4]) -and $b[2] -lt ($a[2] + $a[4])) {
-                Add-Problem $P 'E_LAYOUT' ("'" + $a[0] + "' and '" + $b[0] + "' overlap on the device")
+            if ($a.X -lt ($b.X + $b.W) -and $b.X -lt ($a.X + $a.W) -and $a.Y -lt ($b.Y + $b.H) -and $b.Y -lt ($a.Y + $a.H)) {
+                Add-Problem $P 'E_LAYOUT' ("'" + $a.Id + "' and '" + $b.Id + "' overlap on the device")
             }
         }
     }
 
     # patch cords
-    $hot = New-Dict
-    $into = New-Dict
+    $fan = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
+    $into = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
     foreach ($item in $lineList) {
         $line = Get-Prop $item 'patchline'
         $src = Get-Prop $line 'source'
         $dst = Get-Prop $line 'destination'
-        if (-not (Is-List $src) -or -not (Is-List $dst) -or $src.Count -ne 2 -or $dst.Count -ne 2) {
-            Add-Problem $P 'E_CORD_BOX' 'every entry in lines must be {"patchline": {"source": [id, outlet], "destination": [id, inlet]}}'
+        if (-not (Is-List $src) -or -not (Is-List $dst) -or $src.Length -ne 2 -or $dst.Length -ne 2 -or -not (Is-Str $src[0]) -or -not (Is-Str $dst[0])) {
+            Add-Problem $P 'E_CORD_BOX' 'every entry in lines must be {"patchline": {"source": ["id", outlet], "destination": ["id", inlet]}}'
             continue
         }
         $sid = [string]$src[0]; $so = $src[1]
@@ -475,19 +620,20 @@ function Check-Patcher([byte[]]$Text) {
             continue
         }
         $ik = $did + '|' + $di
-        if (-not $into.ContainsKey($ik)) { $into[$ik] = New-Object System.Collections.ArrayList }
+        if (-not $into.ContainsKey($ik)) { $into[$ik] = New-List }
         [void]$into[$ik].Add($sid)
-        $stype = [string](@($counts[$sid].Types)[[int]$so])
-        if ($di -eq 0 -and $stype -cne 'signal') {
-            $hk = $sid + '|' + $so
-            if (-not $hot.ContainsKey($hk)) { $hot[$hk] = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal) }
-            [void]$hot[$hk].Add($did)
+        $stype = [string]($counts[$sid].Types[[int]$so])
+        if ($stype -cne 'signal') {
+            $fk = $sid + '|' + $so
+            if (-not $fan.ContainsKey($fk)) { $fan[$fk] = New-List }
+            [void]$fan[$fk].Add([int]$di)
         }
     }
-    foreach ($hk in $hot.Keys) {
-        if ($hot[$hk].Count -gt 1) {
-            $parts = $hk.Split('|')
-            Add-Problem $P 'E_FANOUT' ("'" + $parts[0] + "' outlet " + $parts[1] + " goes to the left inlet of " + $hot[$hk].Count + " boxes. The order is not defined, so put a trigger (for example 't b b' or 't f f') in between")
+    foreach ($fk in $fan.Keys) {
+        $dests = $fan[$fk]
+        if ($dests.Count -gt 1 -and $dests.Contains(0)) {
+            $parts = $fk.Split('|')
+            Add-Problem $P 'E_FANOUT' ("'" + $parts[0] + "' outlet " + $parts[1] + " goes to " + $dests.Count + " places, including a left (hot) inlet. Max does not promise an order, so put a trigger in between (for example 't b b' or 't f f') and wire its right outlet to whatever must happen first")
         }
     }
 
@@ -513,7 +659,7 @@ function Check-Patcher([byte[]]$Text) {
         if ($outs.Count -ne 1) { Add-Problem $P 'E_IO' ('an ' + $kind + ' needs exactly one plugout~ (it has ' + $outs.Count + ')') }
         foreach ($box in $outs) {
             foreach ($inlet in @(0, 1)) {
-                if (-not $into.ContainsKey(([string](Get-Prop $box 'id')) + '|' + $inlet)) {
+                if (-not $into.ContainsKey(([string]$box['id']) + '|' + $inlet)) {
                     $side = 'left'; if ($inlet -eq 1) { $side = 'right' }
                     Add-Problem $P 'E_IO' ('plugout~ inlet ' + $inlet + ' (' + $side + ' channel) has no cord, so that side is silent')
                 }
@@ -523,26 +669,38 @@ function Check-Patcher([byte[]]$Text) {
     if ($code -ceq 'iiii') {
         foreach ($box in (Find-Objects $order 'plugout~')) {
             foreach ($inlet in @(0, 1)) {
-                $ik = ([string](Get-Prop $box 'id')) + '|' + $inlet
+                $ik = ([string]$box['id']) + '|' + $inlet
                 if (-not $into.ContainsKey($ik)) { continue }
                 foreach ($sid in $into[$ik]) {
                     $st = Get-Prop $boxes[$sid] 'text'
-                    if (-not ($st -is [string])) { $st = '' }
+                    if (-not (Is-Str $st)) { $st = '' }
                     $na = Get-NameArgs $st
                     $ok = ($na.Name -ceq 'clip~') -and ($na.Args.Count -eq 2)
                     if ($ok) {
-                        $lo = To-Double $na.Args[0]
-                        $hi = To-Double $na.Args[1]
+                        $lo = To-Number $na.Args[0]
+                        $hi = To-Number $na.Args[1]
                         $ok = ($null -ne $lo) -and ($null -ne $hi) -and (-1.0 -le $lo) -and ($lo -lt $hi) -and ($hi -le 1.0)
                     }
                     if (-not $ok) {
                         Add-Problem $P 'E_SAFETY' ("instrument output must come straight from a limiter such as 'clip~ -0.5 0.5' (numbers between -1 and 1). '" + $sid + "' feeds plugout~ directly")
+                        continue
+                    }
+                    foreach ($bound in @(1, 2)) {
+                        if ($into.ContainsKey($sid + '|' + $bound)) {
+                            Add-Problem $P 'E_SAFETY' ("the limiter '" + $sid + "' must keep its fixed numbers. Nothing may be wired into its inlet " + $bound)
+                        }
                     }
                 }
             }
         }
     }
     return @{ P = $P; Code = $code }
+}
+
+function Internal-Problem($Err) {
+    $P = New-Problems
+    Add-Problem $P 'E_INTERNAL' ('the checker itself failed (' + $Err.Exception.Message + '). Please report this.')
+    return ,$P
 }
 
 function Build-Bytes([byte[]]$Raw) {
@@ -552,12 +710,16 @@ function Build-Bytes([byte[]]$Raw) {
         Add-Problem $P $norm.Code $norm.Msg
         return @{ P = $P; Data = $null }
     }
-    $r = Check-Patcher $norm.Text
+    try {
+        $r = Check-Patcher $norm.Text
+    } catch {
+        return @{ P = (Internal-Problem $_); Data = $null }
+    }
     if ($r.P.Count -gt 0) { return @{ P = $r.P; Data = $null } }
     return @{ P = $r.P; Data = (Wrap-Device $norm.Text $r.Code) }
 }
 
-function Verify-Amxd([byte[]]$Data) {
+function Verify-Inner([byte[]]$Data) {
     $P = New-Problems
     $ascii = [Text.Encoding]::ASCII
     if ($Data.Length -lt 34 -or $ascii.GetString($Data, 0, 4) -cne 'ampf' -or $ascii.GetString($Data, 12, 4) -cne 'meta' -or $ascii.GetString($Data, 24, 4) -cne 'ptch') {
@@ -577,12 +739,26 @@ function Verify-Amxd([byte[]]$Data) {
         Add-Problem $P 'E_SIZE' 'the file must end with a newline and a zero byte'
         return ,$P
     }
-    $text = New-Object byte[] ($Data.Length - 34)
-    [Array]::Copy($Data, 32, $text, 0, $Data.Length - 34)
-    $r = Check-Patcher $text
+    $body = New-Object byte[] ($Data.Length - 34)
+    [Array]::Copy($Data, 32, $body, 0, $Data.Length - 34)
+    $norm = Normalize-Source $body
+    if ($null -ne $norm.Code) {
+        Add-Problem $P $norm.Code $norm.Msg
+        return ,$P
+    }
+    $r = Check-Patcher $norm.Text
     foreach ($item in $r.P) { [void]$P.Add($item) }
     if ($null -ne $r.Code -and $r.Code -cne $code) {
         Add-Problem $P 'E_TYPE' ("the header says '" + $code + "' but the patcher says '" + $r.Code + "'")
+    }
+    return ,$P
+}
+
+function Verify-Amxd([byte[]]$Data) {
+    try {
+        $P = Verify-Inner $Data
+    } catch {
+        $P = Internal-Problem $_
     }
     return ,$P
 }
@@ -595,7 +771,7 @@ function Show-Report([string]$Name, $P) {
 }
 
 function Get-Sources {
-    $list = New-Object System.Collections.ArrayList
+    $list = New-List
     foreach ($f in (Get-ChildItem -LiteralPath $Devices -Filter '*.json' | Sort-Object Name)) { [void]$list.Add($f.FullName) }
     return ,$list
 }
@@ -609,22 +785,23 @@ function Same-Bytes([byte[]]$A, [byte[]]$B) {
 }
 
 function Full-Path([string]$Path) {
-    if ([IO.Path]::IsPathRooted($Path)) { return $Path }
-    return [IO.Path]::GetFullPath((Join-Path (Get-Location).Path $Path))
+    if ([IO.Path]::IsPathRooted($Path)) { return [IO.Path]::GetFullPath($Path) }
+    return [IO.Path]::GetFullPath((Join-Path (Get-Location).ProviderPath $Path))
 }
 
 function Cmd-Build($Paths) {
     $failed = 0
-    foreach ($src in $Paths) {
-        $src = Full-Path $src
+    foreach ($given in $Paths) {
+        $src = Full-Path ([string]$given)
         $name = [IO.Path]::GetFileName($src)
+        if (-not [IO.File]::Exists($src)) { Write-Host ('  E_FILE  ' + $src + ' was not found'); $failed++; continue }
         $r = Build-Bytes ([IO.File]::ReadAllBytes($src))
         if ($null -eq $r.Data) { Show-Report $name $r.P; $failed++; continue }
         $dest = Get-OutPath $src
         [IO.File]::WriteAllBytes($dest, $r.Data)
         $again = Verify-Amxd ([IO.File]::ReadAllBytes($dest))
         if ($again.Count -gt 0) { Show-Report ([IO.Path]::GetFileName($dest)) $again; $failed++; continue }
-        Write-Host ('ok  ' + [IO.Path]::GetFileName($dest) + '  (' + $r.Data.Length + ' bytes)')
+        Write-Host ('ok  ' + $dest + '  (' + $r.Data.Length + ' bytes)')
     }
     if ($failed -gt 0) { return 1 }
     return 0
@@ -637,7 +814,7 @@ function Cmd-Check {
         $r = Build-Bytes ([IO.File]::ReadAllBytes($src))
         if ($null -eq $r.Data) { Show-Report $name $r.P; $failed++; continue }
         $dest = Get-OutPath $src
-        if (-not (Test-Path -LiteralPath $dest) -or -not (Same-Bytes ([IO.File]::ReadAllBytes($dest)) $r.Data)) {
+        if (-not [IO.File]::Exists($dest) -or -not (Same-Bytes ([IO.File]::ReadAllBytes($dest)) $r.Data)) {
             Write-Host ('  E_STALE  ' + [IO.Path]::GetFileName($dest) + ' does not match its source. Build it again.')
             $failed++
             continue
@@ -650,6 +827,7 @@ function Cmd-Check {
 
 function Cmd-Verify([string]$Path) {
     $Path = Full-Path $Path
+    if (-not [IO.File]::Exists($Path)) { Write-Host ('  E_FILE  ' + $Path + ' was not found'); return 1 }
     $P = Verify-Amxd ([IO.File]::ReadAllBytes($Path))
     if ($P.Count -gt 0) { Show-Report ([IO.Path]::GetFileName($Path)) $P; return 1 }
     Write-Host ('ok  ' + [IO.Path]::GetFileName($Path))
@@ -658,21 +836,27 @@ function Cmd-Verify([string]$Path) {
 
 function Cmd-Test {
     $tests = Join-Path $Root 'tests'
-    $cases = (ConvertFrom-Json -InputObject ([IO.File]::ReadAllText((Join-Path $tests 'cases.json')))).cases
+    $cases = (Read-Json ([IO.File]::ReadAllText((Join-Path $tests 'cases.json'))))['cases']
     $failed = 0
     foreach ($case in $cases) {
-        $path = Join-Path $tests $case.file
+        $file = [string]$case['file']
+        $want = [string]$case['expect']
+        $path = Join-Path $tests $file
         $raw = [IO.File]::ReadAllBytes($path)
-        $got = New-Object System.Collections.ArrayList
+        $got = New-List
         if ($path.EndsWith('.amxd')) {
             foreach ($item in (Verify-Amxd $raw)) { [void]$got.Add($item.Code) }
         } else {
             foreach ($item in (Build-Bytes $raw).P) { [void]$got.Add($item.Code) }
         }
-        if ($got -ccontains $case.expect) {
-            Write-Host ('ok  ' + $case.file + '  caught ' + $case.expect)
+        if ($want -ceq 'ok') { $good = ($got.Count -eq 0) }
+        else { $good = ($got -ccontains $want) -and -not ($got -ccontains 'E_INTERNAL') }
+        if ($good) {
+            if ($want -ceq 'ok') { Write-Host ('ok  ' + $file + '  accepted') } else { Write-Host ('ok  ' + $file + '  caught ' + $want) }
         } else {
-            Write-Host ('FAIL  ' + $case.file + '  expected ' + $case.expect + ', got ' + ($got -join ' '))
+            $seen = 'no problems'
+            if ($got.Count -gt 0) { $seen = ($got -join ' ') }
+            Write-Host ('FAIL  ' + $file + '  expected ' + $want + ', got ' + $seen)
             $failed++
         }
     }
@@ -710,7 +894,7 @@ if ($argList.Count -eq 0) {
     if ($allJson) {
         $status = Cmd-Build $argList
     } else {
-        Write-Host 'Use: build.ps1 | build.ps1 "devices\Name.json" | build.ps1 check | build.ps1 verify "file.amxd" | build.ps1 test'
+        Write-Host 'Use: build.ps1 | build.ps1 "devices/Name.json" | build.ps1 check | build.ps1 verify "file.amxd" | build.ps1 test'
     }
 }
 exit $status

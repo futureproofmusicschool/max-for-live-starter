@@ -1,0 +1,28 @@
+{
+ "patcher": {
+  "fileversion": 1,
+  "classnamespace": "box",
+  "openinpresentation": 1,
+  "devicewidth": 64.0,
+  "boxes": {
+   "box": 1
+  },
+  "lines": [
+   {
+    "patchline": {
+     "source": [
+      "in",
+      0
+     ],
+     "destination": [
+      "out",
+      0
+     ]
+    }
+   }
+  ],
+  "project": {
+   "amxdtype": 1835887981
+  }
+ }
+}

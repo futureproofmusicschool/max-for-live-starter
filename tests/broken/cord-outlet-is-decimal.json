@@ -1,0 +1,102 @@
+{
+ "patcher": {
+  "fileversion": 1,
+  "classnamespace": "box",
+  "openinpresentation": 1,
+  "devicewidth": 64.0,
+  "boxes": [
+   {
+    "box": {
+     "id": "note",
+     "maxclass": "live.dial",
+     "varname": "Note",
+     "numinlets": 1,
+     "numoutlets": 2,
+     "outlettype": [
+      "",
+      "float"
+     ],
+     "parameter_enable": 1,
+     "patching_rect": [
+      20.0,
+      20.0,
+      44.0,
+      48.0
+     ],
+     "presentation": 1,
+     "presentation_rect": [
+      10.0,
+      60.0,
+      44.0,
+      48.0
+     ],
+     "saved_attribute_attributes": {
+      "valueof": {
+       "parameter_longname": "Note",
+       "parameter_shortname": "Note",
+       "parameter_type": 1,
+       "parameter_mmin": 0,
+       "parameter_mmax": 127,
+       "parameter_unitstyle": 0,
+       "parameter_initial": [
+        60
+       ],
+       "parameter_initial_enable": 1
+      }
+     }
+    }
+   },
+   {
+    "box": {
+     "id": "in",
+     "maxclass": "newobj",
+     "text": "midiin",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "outlettype": [
+      "int"
+     ],
+     "patching_rect": [
+      20.0,
+      100.0,
+      100.0,
+      22.0
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "out",
+     "maxclass": "newobj",
+     "text": "midiout",
+     "numinlets": 1,
+     "numoutlets": 0,
+     "outlettype": [],
+     "patching_rect": [
+      20.0,
+      200.0,
+      100.0,
+      22.0
+     ]
+    }
+   }
+  ],
+  "lines": [
+   {
+    "patchline": {
+     "source": [
+      "in",
+      0.0
+     ],
+     "destination": [
+      "out",
+      0
+     ]
+    }
+   }
+  ],
+  "project": {
+   "amxdtype": 1835887981
+  }
+ }
+}

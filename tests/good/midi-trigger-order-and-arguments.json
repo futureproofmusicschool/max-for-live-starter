@@ -1,0 +1,353 @@
+{
+ "patcher": {
+  "fileversion": 1,
+  "classnamespace": "box",
+  "openinpresentation": 1,
+  "devicewidth": 130.0,
+  "boxes": [
+   {
+    "box": {
+     "id": "note",
+     "maxclass": "live.dial",
+     "varname": "Note",
+     "numinlets": 1,
+     "numoutlets": 2,
+     "outlettype": [
+      "",
+      "float"
+     ],
+     "parameter_enable": 1,
+     "patching_rect": [
+      20.0,
+      20.0,
+      44.0,
+      48.0
+     ],
+     "presentation": 1,
+     "presentation_rect": [
+      10.0,
+      60.0,
+      44.0,
+      48.0
+     ],
+     "saved_attribute_attributes": {
+      "valueof": {
+       "parameter_longname": "Note",
+       "parameter_shortname": "Note",
+       "parameter_type": 1,
+       "parameter_mmin": 0,
+       "parameter_mmax": 127,
+       "parameter_unitstyle": 0,
+       "parameter_initial": [
+        60
+       ],
+       "parameter_initial_enable": 1
+      }
+     }
+    }
+   },
+   {
+    "box": {
+     "id": "in",
+     "maxclass": "newobj",
+     "text": "midiin",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "outlettype": [
+      "int"
+     ],
+     "patching_rect": [
+      20.0,
+      100.0,
+      100.0,
+      22.0
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "out",
+     "maxclass": "newobj",
+     "text": "midiout",
+     "numinlets": 1,
+     "numoutlets": 0,
+     "outlettype": [],
+     "patching_rect": [
+      20.0,
+      200.0,
+      100.0,
+      22.0
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "mode",
+     "maxclass": "live.tab",
+     "varname": "Mode",
+     "numinlets": 1,
+     "numoutlets": 3,
+     "outlettype": [
+      "",
+      "",
+      "float"
+     ],
+     "parameter_enable": 1,
+     "patching_rect": [
+      20.0,
+      20.0,
+      44.0,
+      48.0
+     ],
+     "presentation": 1,
+     "presentation_rect": [
+      60.0,
+      60.0,
+      60.0,
+      20.0
+     ],
+     "saved_attribute_attributes": {
+      "valueof": {
+       "parameter_longname": "Mode",
+       "parameter_shortname": "Mode",
+       "parameter_type": 2,
+       "parameter_mmax": 2,
+       "parameter_initial": [
+        0
+       ],
+       "parameter_initial_enable": 1,
+       "parameter_enum": [
+        "up",
+        "down",
+        "both"
+       ]
+      }
+     }
+    }
+   },
+   {
+    "box": {
+     "id": "order",
+     "maxclass": "newobj",
+     "text": "t f f",
+     "numinlets": 1,
+     "numoutlets": 2,
+     "outlettype": [
+      "float",
+      "float"
+     ],
+     "patching_rect": [
+      20.0,
+      300.0,
+      100.0,
+      22.0
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "sum",
+     "maxclass": "newobj",
+     "text": "+ 1",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "outlettype": [
+      ""
+     ],
+     "patching_rect": [
+      20.0,
+      340.0,
+      100.0,
+      22.0
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "pick",
+     "maxclass": "newobj",
+     "text": "sel 0 1 2",
+     "numinlets": 4,
+     "numoutlets": 4,
+     "outlettype": [
+      "bang",
+      "bang",
+      "bang",
+      ""
+     ],
+     "patching_rect": [
+      20.0,
+      380.0,
+      100.0,
+      22.0
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "words",
+     "maxclass": "newobj",
+     "text": "route \"a b\" c",
+     "numinlets": 3,
+     "numoutlets": 3,
+     "outlettype": [
+      "",
+      "",
+      ""
+     ],
+     "patching_rect": [
+      20.0,
+      420.0,
+      100.0,
+      22.0
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "notes",
+     "maxclass": "newobj",
+     "text": "makenote 100 60 1",
+     "numinlets": 4,
+     "numoutlets": 3,
+     "outlettype": [
+      "float",
+      "float",
+      "int"
+     ],
+     "patching_rect": [
+      20.0,
+      460.0,
+      100.0,
+      22.0
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "trio",
+     "maxclass": "newobj",
+     "text": "pack 0 0 0",
+     "numinlets": 3,
+     "numoutlets": 1,
+     "outlettype": [
+      ""
+     ],
+     "patching_rect": [
+      20.0,
+      500.0,
+      100.0,
+      22.0
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "hello",
+     "maxclass": "message",
+     "text": "stop",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "outlettype": [
+      ""
+     ],
+     "patching_rect": [
+      300.0,
+      540.0,
+      40.0,
+      22.0
+     ]
+    }
+   }
+  ],
+  "lines": [
+   {
+    "patchline": {
+     "source": [
+      "in",
+      0
+     ],
+     "destination": [
+      "out",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "note",
+      0
+     ],
+     "destination": [
+      "order",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "order",
+      1
+     ],
+     "destination": [
+      "sum",
+      1
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "order",
+      0
+     ],
+     "destination": [
+      "sum",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "mode",
+      0
+     ],
+     "destination": [
+      "pick",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "pick",
+      0
+     ],
+     "destination": [
+      "hello",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "hello",
+      0
+     ],
+     "destination": [
+      "notes",
+      0
+     ]
+    }
+   }
+  ],
+  "project": {
+   "amxdtype": 1835887981
+  }
+ }
+}

@@ -2,6 +2,30 @@
   "about": "Broken examples. Each one must be rejected with the code in 'expect'. Run: python3 tools/build.py test (Mac) or tools\\build.ps1 test (Windows).",
   "cases": [
     {
+      "file": "good/instrument-minimal.json",
+      "expect": "ok"
+    },
+    {
+      "file": "good/audio-one-signal-into-two-boxes.json",
+      "expect": "ok"
+    },
+    {
+      "file": "good/audio-delay-with-feedback.json",
+      "expect": "ok"
+    },
+    {
+      "file": "good/midi-trigger-order-and-arguments.json",
+      "expect": "ok"
+    },
+    {
+      "file": "good/whole-number-knob-0-to-255.json",
+      "expect": "ok"
+    },
+    {
+      "file": "good/escapes-in-text.json",
+      "expect": "ok"
+    },
+    {
       "file": "broken/cord-to-missing-outlet.json",
       "expect": "E_CORD_PORT"
     },
@@ -124,6 +148,182 @@
     {
       "file": "broken/header-type-mismatch.amxd",
       "expect": "E_TYPE"
+    },
+    {
+      "file": "broken/fan-out-hot-and-cold.json",
+      "expect": "E_FANOUT"
+    },
+    {
+      "file": "broken/whole-number-knob-below-zero.json",
+      "expect": "E_PARAM"
+    },
+    {
+      "file": "broken/whole-number-knob-above-255.json",
+      "expect": "E_PARAM"
+    },
+    {
+      "file": "broken/limiter-bound-wired.json",
+      "expect": "E_SAFETY"
+    },
+    {
+      "file": "broken/count-is-true.json",
+      "expect": "E_COUNTS"
+    },
+    {
+      "file": "broken/count-is-text.json",
+      "expect": "E_COUNTS"
+    },
+    {
+      "file": "broken/count-is-decimal.json",
+      "expect": "E_COUNTS"
+    },
+    {
+      "file": "broken/cord-outlet-is-decimal.json",
+      "expect": "E_CORD_PORT"
+    },
+    {
+      "file": "broken/cord-outlet-is-text.json",
+      "expect": "E_CORD_PORT"
+    },
+    {
+      "file": "broken/flag-is-true.json",
+      "expect": "E_DEVICE"
+    },
+    {
+      "file": "broken/width-is-text.json",
+      "expect": "E_DEVICE"
+    },
+    {
+      "file": "broken/default-is-true.json",
+      "expect": "E_PARAM"
+    },
+    {
+      "file": "broken/parameter-type-is-decimal.json",
+      "expect": "E_PARAM"
+    },
+    {
+      "file": "broken/parameter-enable-is-true.json",
+      "expect": "E_PARAM"
+    },
+    {
+      "file": "broken/choices-are-numbers.json",
+      "expect": "E_PARAM"
+    },
+    {
+      "file": "broken/maxclass-is-number.json",
+      "expect": "E_UNKNOWN_OBJECT"
+    },
+    {
+      "file": "broken/text-is-number.json",
+      "expect": "E_UNKNOWN_OBJECT"
+    },
+    {
+      "file": "broken/id-is-list.json",
+      "expect": "E_ID"
+    },
+    {
+      "file": "broken/cord-id-is-list.json",
+      "expect": "E_CORD_BOX"
+    },
+    {
+      "file": "broken/cord-is-text.json",
+      "expect": "E_CORD_BOX"
+    },
+    {
+      "file": "broken/boxes-not-a-list.json",
+      "expect": "E_TOP"
+    },
+    {
+      "file": "broken/top-is-a-list.json",
+      "expect": "E_TOP"
+    },
+    {
+      "file": "broken/device-type-is-text.json",
+      "expect": "E_TYPE"
+    },
+    {
+      "file": "broken/gate-with-too-many-outlets.json",
+      "expect": "E_ARGS"
+    },
+    {
+      "file": "broken/gate-with-impossible-number.json",
+      "expect": "E_ARGS"
+    },
+    {
+      "file": "broken/gate-with-negative-number.json",
+      "expect": "E_ARGS"
+    },
+    {
+      "file": "broken/trigger-without-letters.json",
+      "expect": "E_ARGS"
+    },
+    {
+      "file": "broken/expr-with-too-many-inlets.json",
+      "expect": "E_ARGS"
+    },
+    {
+      "file": "broken/json-nan.json",
+      "expect": "E_JSON"
+    },
+    {
+      "file": "broken/json-infinity.json",
+      "expect": "E_JSON"
+    },
+    {
+      "file": "broken/json-repeated-name.json",
+      "expect": "E_JSON"
+    },
+    {
+      "file": "broken/json-trailing-comma.json",
+      "expect": "E_JSON"
+    },
+    {
+      "file": "broken/json-trailing-comma-in-list.json",
+      "expect": "E_JSON"
+    },
+    {
+      "file": "broken/json-single-quotes.json",
+      "expect": "E_JSON"
+    },
+    {
+      "file": "broken/json-comment.json",
+      "expect": "E_JSON"
+    },
+    {
+      "file": "broken/json-unquoted-name.json",
+      "expect": "E_JSON"
+    },
+    {
+      "file": "broken/json-tab-inside-text.json",
+      "expect": "E_JSON"
+    },
+    {
+      "file": "broken/json-huge-number.json",
+      "expect": "E_JSON"
+    },
+    {
+      "file": "broken/json-huge-decimal.json",
+      "expect": "E_JSON"
+    },
+    {
+      "file": "broken/json-leading-zero.json",
+      "expect": "E_JSON"
+    },
+    {
+      "file": "broken/json-too-deep.json",
+      "expect": "E_JSON"
+    },
+    {
+      "file": "broken/json-empty.json",
+      "expect": "E_JSON"
+    },
+    {
+      "file": "broken/json-extra-text.json",
+      "expect": "E_JSON"
+    },
+    {
+      "file": "broken/json-true-is-capital.json",
+      "expect": "E_JSON"
     }
   ]
 }

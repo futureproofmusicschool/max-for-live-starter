@@ -1,0 +1,137 @@
+{
+ "patcher": {
+  "fileversion": 1,
+  "classnamespace": "box",
+  "openinpresentation": 1,
+  "devicewidth": 64.0,
+  "boxes": [
+   {
+    "box": {
+     "id": "in",
+     "maxclass": "newobj",
+     "text": "plugin~",
+     "numinlets": 2,
+     "numoutlets": 2,
+     "outlettype": [
+      "signal",
+      "signal"
+     ],
+     "patching_rect": [
+      20.0,
+      20.0,
+      100.0,
+      22.0
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "l",
+     "maxclass": "newobj",
+     "text": "*~ 0.5",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "outlettype": [
+      "signal"
+     ],
+     "patching_rect": [
+      20.0,
+      60.0,
+      100.0,
+      22.0
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "r",
+     "maxclass": "newobj",
+     "text": "*~ 0.5",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "outlettype": [
+      "signal"
+     ],
+     "patching_rect": [
+      20.0,
+      60.0,
+      100.0,
+      22.0
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "out",
+     "maxclass": "newobj",
+     "text": "plugout~",
+     "numinlets": 2,
+     "numoutlets": 2,
+     "outlettype": [
+      "signal",
+      "signal"
+     ],
+     "patching_rect": [
+      20.0,
+      100.0,
+      100.0,
+      22.0
+     ]
+    }
+   }
+  ],
+  "lines": [
+   {
+    "patchline": {
+     "source": [
+      "in",
+      0
+     ],
+     "destination": [
+      "l",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "in",
+      0
+     ],
+     "destination": [
+      "r",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "l",
+      0
+     ],
+     "destination": [
+      "out",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "r",
+      0
+     ],
+     "destination": [
+      "out",
+      1
+     ]
+    }
+   }
+  ],
+  "project": {
+   "amxdtype": 1633771873
+  }
+ }
+}
