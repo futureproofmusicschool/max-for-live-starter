@@ -116,20 +116,20 @@ project folder.
 The three example devices were made for Live 12.4 (which includes Max 9.1)
 and were tested in Live 12.4:
 
-- Polyrhythm Trigger played Steps 16 / Hits 5 and Steps 8 / Hits 3 exactly
-  on the grid with the right accents, and left no stuck notes after three
-  stops in the middle of a pattern.
-- Mono Bass played C1 at 65.4 Hz and E1 at 82.4 Hz, and its output peaked
-  at -6.02 dBFS with every knob at its most extreme setting.
+- Polyrhythm Trigger played Steps 16 / Hits 5 exactly on the grid with the
+  right accents, and played no doubled notes when a one-bar loop jumped back
+  to its start. An earlier build left no stuck notes after three stops in
+  the middle of a pattern.
+- Mono Bass played in tune. Its peak was -14 dBFS at its starting settings
+  and never above -11 dBFS in the louder settings we tried, so the limiter
+  was not reached. Switching it off during a note left nothing sounding.
 - Pan Tremolo was at full level on the beat and silent halfway between
   beats, left and right moved in opposite directions, and at Depth 0 the
   sound came out bit for bit unchanged.
 
-Since that test, Polyrhythm Trigger got a guard against double hits and
-count-ins, and Mono Bass got more headroom; those two changes have not been
-retested in Live yet. Older versions of Live have not been tried. The guide
-is new and has not yet been tried with students. If something goes wrong,
-please open an issue.
+Not tried yet: Polyrhythm Trigger during a count-in, and older versions of
+Live. The guide is new and has not yet been tried with students. If
+something goes wrong, please open an issue.
 
 ## Trademarks
 
